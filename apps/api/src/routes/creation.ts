@@ -6,7 +6,7 @@ import {
   type CreationRunInput,
   type CreationToolContext
 } from "@ama/integrations";
-import type { AgentRun, Idea, Post, SlideDeck } from "@ama/shared";
+import type { AccountDesign, AgentRun, Density, Idea, Post, SlideDeck } from "@ama/shared";
 import {
   DEFAULT_STRUCTURE,
   addCost,
@@ -25,6 +25,17 @@ import { renderPost } from "../lib/render";
 import { keepOtherImages, mergeSinglePage } from "../lib/single-slide";
 
 export const creationRoutes = new Hono<{ Bindings: Bindings }>();
+
+/** How much copy a page may carry: "dense" when the account's design uses the information-dense layout. */
+function densityOf(design: AccountDesign | undefined): Density {
+  const layout = design?.spec?.layout as { density?: unknown } | undefined;
+  return layout?.density === "dense" ? "dense" : "standard";
+}
+
+async function accountDesignOf(repo: Repository, ideaId: string): Promise<AccountDesign | undefined> {
+  const idea = await repo.getIdea(ideaId);
+  return idea ? (await repo.getAccount(idea.accountId))?.design : undefined;
+}
 
 function toolContext(repo: Repository): CreationToolContext {
   return {
@@ -57,8 +68,10 @@ export async function generatePost(
     // A regenerated copy keeps the design the post already has.
     const stored = deckExtrasFrom((await repo.getPost(postId))?.post.slidesJson);
     // A post keeps its own structure; a new one takes the account's.
-    const structure = stored.structure ?? (await repo.getAccount(input.accountId))?.design?.structure ?? DEFAULT_STRUCTURE;
-    const agentOutput = await createCreationAgent({ openAiApiKey: env.OPENAI_API_KEY }).run({ ...input, structure }, toolContext(repo));
+    const account = await repo.getAccount(input.accountId);
+    const structure = stored.structure ?? account?.design?.structure ?? DEFAULT_STRUCTURE;
+    const density = densityOf(account?.design);
+    const agentOutput = await createCreationAgent({ openAiApiKey: env.OPENAI_API_KEY }).run({ ...input, structure, density }, toolContext(repo));
     const previousDeck = onlyPage !== undefined ? input.previousDeck : undefined;
     const deck = previousDeck ? mergeSinglePage(previousDeck, agentOutput.deck, onlyPage!) : agentOutput.deck;
     const output = { ...agentOutput, deck };
@@ -82,6 +95,7 @@ export async function generatePost(
       // A single-page regeneration leaves the caption alone.
       ...(previousDeck ? {} : { caption: captionWithHashtags(deck.caption, deck.hashtags), hashtags: [] }),
       slidesJson: slidesJsonWith(deck.slides, {
+        aiPages: stored.aiPages,
         images,
         design: stored.design,
         designPrompt: stored.designPrompt,
@@ -102,7 +116,7 @@ export async function generatePost(
     // Only images that are no longer used go away (a single-page run keeps the other pages' images).
     const kept = new Set(images.map((image) => image.assetId));
     await discardGeneratedImages(repo, env.IMAGE_ASSETS, stored.images.filter((image) => !kept.has(image.assetId)));
-    if (post) await renderPost(repo, createCanva(env, repo), post, { imageBucket: env.IMAGE_ASSETS });
+    if (post) await renderPost(repo, createCanva(env, repo), post, { imageBucket: env.IMAGE_ASSETS, openAiApiKey: env.OPENAI_API_KEY });
   } catch (error) {
     // renderPost already marks its own failures; this covers agent failures.
     await repo.updatePost(postId, { generationStatus: "failed", generationError: errorMessage(error) });
@@ -156,8 +170,9 @@ creationRoutes.patch("/posts/:id", async (c) => {
 
   const current = parseDeckSlides(post.slidesJson);
   const structure = current?.structure ?? deckExtrasFrom(post.slidesJson).structure ?? DEFAULT_STRUCTURE;
+  const density = densityOf(post.ideaId ? await accountDesignOf(repo, post.ideaId) : undefined);
   if (parsed.data.slides) {
-    const checked = slideFieldsSchemaFor(structure).safeParse(parsed.data.slides);
+    const checked = slideFieldsSchemaFor(structure, density).safeParse(parsed.data.slides);
     if (!checked.success) return c.json({ error: checked.error.flatten() }, 400);
   }
   const slides = parsed.data.slides ?? current?.slides;
@@ -172,7 +187,7 @@ creationRoutes.patch("/posts/:id", async (c) => {
         caption: parsed.data.caption ?? post.caption,
         hashtags: parsed.data.hashtags ?? post.hashtags ?? []
       };
-      const check = validateDeck(deck, { idea, guideline, structure });
+      const check = validateDeck(deck, { idea, guideline, structure, density });
       if (!check.ok) return c.json({ error: check.errors }, 422);
     }
   }
@@ -276,7 +291,7 @@ creationRoutes.post("/posts/:id/design/regenerate", async (c) => {
     slidesJson: slidesJsonWith(slides.slides, { ...extras, design, designPrompt: prompt, costUsd })
   });
   if (!updated) return c.json({ error: "Post not found" }, 404);
-  await runInBackground(c, renderPost(repo, createCanva(c.env, repo), updated, { imageBucket: c.env.IMAGE_ASSETS }).catch(() => undefined));
+  await runInBackground(c, renderPost(repo, createCanva(c.env, repo), updated, { imageBucket: c.env.IMAGE_ASSETS, openAiApiKey: c.env.OPENAI_API_KEY }).catch(() => undefined));
   return c.json({ item: updated, mode: repo.mode }, 202);
 });
 
@@ -289,7 +304,7 @@ creationRoutes.post("/posts/:id/render", async (c) => {
   const detail = await repo.getPost(c.req.param("id"));
   if (!detail) return c.json({ error: "Post not found" }, 404);
   try {
-    await renderPost(repo, createCanva(c.env, repo), detail.post, { reexport: parsed.data.reexport, imageBucket: c.env.IMAGE_ASSETS });
+    await renderPost(repo, createCanva(c.env, repo), detail.post, { reexport: parsed.data.reexport, imageBucket: c.env.IMAGE_ASSETS, openAiApiKey: c.env.OPENAI_API_KEY });
   } catch (error) {
     return c.json({ error: errorMessage(error) }, 502);
   }

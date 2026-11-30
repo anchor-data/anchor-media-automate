@@ -1,0 +1,223 @@
+import type { Repository } from "@ama/db";
+import { chatCostUsd, generateSlideImage, type ReferenceImage } from "@ama/integrations";
+import {
+  AI_PAGE_SIZE,
+  AI_PAGE_SIZE_FALLBACK,
+  buildAiPagePrompt,
+  expectedTexts,
+  missingTexts,
+  pageTexts,
+  readPageText,
+  type DesignSpec
+} from "@ama/renderer";
+import { roleOf, type Account, type AiPage, type SlideImage, type SlideRole } from "@ama/shared";
+import { loadDesignReferenceFiles } from "./design-references";
+import { imageAssetKey } from "./image-assets";
+
+/**
+ * AI design mode, server side: draw each page of a post as one picture with the image model, read it
+ * back to check the text, and keep the pictures in the image bucket. A page whose copy and look did
+ * not change since the last run keeps its picture, so editing one page redraws only that page.
+ */
+
+/** Attempts per page: the first draw plus corrections for wrongly drawn text. */
+const MAX_ATTEMPTS = 3;
+/** Pages drawn at the same time (the image API is rate limited). */
+const CONCURRENCY = 3;
+const MAX_STYLE_REFERENCES = 2;
+
+export const aiPageKey = (postId: string, page: number, hash: string): string => `ai-pages/${postId}/${page}-${hash}.png`;
+
+/** FNV-1a, 32 bit, as hex: a stable fingerprint of what a page picture shows. */
+export function fingerprint(value: unknown): string {
+  let h = 0x811c9dc5;
+  for (const char of JSON.stringify(value)) {
+    h ^= char.codePointAt(0)!;
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+const dataUrl = (bytes: Uint8Array, contentType: string): string => `data:${contentType};base64,${toBase64(bytes)}`;
+
+export interface AiPagesInput {
+  repo: Repository;
+  bucket: R2Bucket;
+  openAiApiKey?: string;
+  account: Account;
+  postId: string;
+  structure: readonly SlideRole[];
+  fields: Readonly<Record<string, string>>;
+  /** The post's own design (its colors steer the prompt). */
+  spec: DesignSpec;
+  /** Pictures the creation agent placed on the pages. */
+  images: readonly SlideImage[];
+  /** Pictures from the previous run. */
+  previous: readonly AiPage[];
+}
+
+export interface AiPagesResult {
+  aiPages: AiPage[];
+  /** Page pictures as data URLs by 1-based page, ready for the PPTX. */
+  pictures: Record<number, string>;
+  costUsd: number;
+  warnings: string[];
+}
+
+async function assetReference(repo: Repository, bucket: R2Bucket, assetId: string, name: string): Promise<ReferenceImage | null> {
+  const asset = await repo.getImageAsset(assetId);
+  const object = asset ? await bucket.get(imageAssetKey(asset.id)) : null;
+  if (!asset || !object) return null;
+  return { bytes: new Uint8Array(await object.arrayBuffer()), contentType: asset.contentType, name };
+}
+
+/** The style screenshots for a page: its own reference first, then those of the same kind of page, then the cover. */
+function pickStyleReferences<T extends { page: number | null }>(files: readonly T[], structure: readonly SlideRole[], page: number): T[] {
+  const role = roleOf(structure, page);
+  const score = (file: T): number => {
+    if (file.page === page) return 0;
+    if (file.page !== null && roleOf(structure, file.page) === role) return 1;
+    if (file.page === 1) return 2;
+    return 3;
+  };
+  return [...files].sort((a, b) => score(a) - score(b)).slice(0, MAX_STYLE_REFERENCES);
+}
+
+async function drawPage(
+  input: AiPagesInput,
+  page: number,
+  references: ReferenceImage[],
+  promptFor: (fix: readonly string[]) => string,
+  expected: readonly string[]
+): Promise<{ bytes: Uint8Array; costUsd: number; warning?: string }> {
+  const { model, quality } = input.account.design?.aiMode ?? { model: "gpt-image-2" as const, quality: "medium" as const };
+  let best: { bytes: Uint8Array; missing: string[] } | null = null;
+  let cost = 0;
+  let fix: string[] = [];
+  let size: typeof AI_PAGE_SIZE | typeof AI_PAGE_SIZE_FALLBACK = AI_PAGE_SIZE;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    let generated;
+    try {
+      generated = await generateSlideImage({ apiKey: input.openAiApiKey, prompt: promptFor(fix), references, model, quality, size, format: "png", label: `ai page ${page}` });
+    } catch (error) {
+      // Some sizes are not accepted: fall back to 2:3 once (it is cropped to 4:5 when placed).
+      if (size === AI_PAGE_SIZE && /size/i.test(error instanceof Error ? error.message : "")) {
+        size = AI_PAGE_SIZE_FALLBACK;
+        attempt -= 1;
+        continue;
+      }
+      throw error;
+    }
+    cost += generated.costUsd ?? 0;
+    let missing: string[];
+    try {
+      const read = await readPageText({ apiKey: input.openAiApiKey, image: dataUrl(generated.bytes, generated.contentType) });
+      cost += read.usage ? (chatCostUsd(read.usage.model, read.usage) ?? 0) : 0;
+      missing = missingTexts(expected, read.text);
+    } catch {
+      // The check itself failed: accept the picture rather than failing the post.
+      return { bytes: generated.bytes, costUsd: cost, warning: `page ${page}: text could not be verified` };
+    }
+    if (!best || missing.length < best.missing.length) best = { bytes: generated.bytes, missing };
+    if (missing.length === 0) return { bytes: generated.bytes, costUsd: cost };
+    fix = missing;
+  }
+  return { bytes: best!.bytes, costUsd: cost, warning: `page ${page}: text may be wrong after ${MAX_ATTEMPTS} attempts (${best!.missing.join(" / ")})` };
+}
+
+/** Draw (or reuse) the picture of every page. A page that cannot be drawn is left out and reported. */
+export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult> {
+  const { account, structure } = input;
+  const design = account.design;
+  const styleFiles = await loadDesignReferenceFiles(input.bucket, account.id).catch(() => []);
+  const character = design?.character;
+  const warnings: string[] = [];
+  const results = new Map<number, { aiPage: AiPage; picture: string; costUsd: number }>();
+
+  const pages = structure.map((role, index) => ({ role, page: index + 1 }));
+  const work = async ({ role, page }: { role: SlideRole; page: number }): Promise<void> => {
+    const texts = pageTexts(structure, page, input.fields);
+    if (texts.length === 0) return;
+    const characterId = character?.assetId && character.roles.includes(role) ? character.assetId : null;
+    const slotImage = input.images.find((image) => image.slot === `s${page}_image`);
+    const pictureId = slotImage && slotImage.assetId !== characterId ? slotImage.assetId : null;
+    const styles = pickStyleReferences(styleFiles, structure, page);
+    const hash = fingerprint({
+      texts,
+      role,
+      total: structure.length,
+      mode: design?.aiMode,
+      characterId,
+      pictureId,
+      styles: styles.map((file) => file.name),
+      look: [input.spec.theme, input.spec.type, input.spec.layout],
+      guideline: design?.guideline ?? ""
+    });
+
+    const kept = input.previous.find((entry) => entry.page === page && entry.hash === hash);
+    const stored = kept ? await input.bucket.get(kept.key) : null;
+    if (kept && stored) {
+      results.set(page, { aiPage: kept, picture: dataUrl(new Uint8Array(await stored.arrayBuffer()), "image/png"), costUsd: 0 });
+      return;
+    }
+
+    const references: ReferenceImage[] = styles.map((file) => ({ bytes: file.bytes, contentType: file.contentType, name: file.name }));
+    const characterRef = characterId ? await assetReference(input.repo, input.bucket, characterId, "character.png") : null;
+    const pictureRef = pictureId ? await assetReference(input.repo, input.bucket, pictureId, "picture.png") : null;
+    if (characterRef) references.push(characterRef);
+    if (pictureRef) references.push(pictureRef);
+
+    const expected = expectedTexts(texts);
+    const promptFor = (fix: readonly string[]) =>
+      buildAiPagePrompt({
+        role,
+        page,
+        total: structure.length,
+        texts,
+        spec: input.spec,
+        guideline: design?.guideline,
+        summary: design?.summary,
+        styleReferences: styles.length,
+        hasCharacter: characterRef !== null,
+        hasPicture: pictureRef !== null,
+        handle: account.instagramHandle,
+        fix
+      });
+
+    try {
+      const drawn = await drawPage(input, page, references, promptFor, expected);
+      const key = aiPageKey(input.postId, page, hash);
+      await input.bucket.put(key, drawn.bytes, { httpMetadata: { contentType: "image/png" } });
+      if (drawn.warning) warnings.push(drawn.warning);
+      results.set(page, { aiPage: { page, key, hash }, picture: dataUrl(drawn.bytes, "image/png"), costUsd: drawn.costUsd });
+    } catch (error) {
+      warnings.push(`page ${page}: ${error instanceof Error ? error.message : "could not be drawn"}`);
+    }
+  };
+
+  // A small pool: a few pages at a time.
+  const queue = [...pages];
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) await work(next);
+    })
+  );
+
+  const aiPages = [...results.values()].map((entry) => entry.aiPage).sort((a, b) => a.page - b.page);
+  // Pictures that are no longer used go away.
+  const used = new Set(aiPages.map((entry) => entry.key));
+  await Promise.all(input.previous.filter((entry) => !used.has(entry.key)).map((entry) => input.bucket.delete(entry.key).catch(() => undefined)));
+
+  return {
+    aiPages,
+    pictures: Object.fromEntries([...results.entries()].map(([page, entry]) => [page, entry.picture])),
+    costUsd: [...results.values()].reduce((sum, entry) => sum + entry.costUsd, 0),
+    warnings
+  };
+}

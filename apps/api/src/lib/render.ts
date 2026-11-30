@@ -1,8 +1,9 @@
 import type { Repository } from "@ama/db";
 import { bytesToDataUrl, type CanvaClient } from "@ama/integrations";
 import { PPTX_MIME, renderDeckPptx, resolvePostDesign } from "@ama/renderer";
-import { DEFAULT_STRUCTURE, deckExtrasFrom, parseDeckSlides, slidesJsonWith } from "@ama/shared";
-import type { Post, SlideImage } from "@ama/shared";
+import { DEFAULT_STRUCTURE, addCost, deckExtrasFrom, parseDeckSlides, slidesJsonWith } from "@ama/shared";
+import type { AccountDesign, Post, SlideImage } from "@ama/shared";
+import { ensureAiPages } from "./ai-pages";
 import { loadBackgroundImages } from "./design-backgrounds";
 import { imageAssetKey } from "./image-assets";
 
@@ -27,6 +28,16 @@ async function loadImageData(
   return Object.fromEntries(loaded.filter((entry): entry is [string, string] => entry !== null));
 }
 
+/** The account's fixed character as a placement with its image bytes; null when none is set or its file is gone. */
+export async function loadCharacter(repo: Repository, bucket: R2Bucket | undefined, design: AccountDesign | undefined) {
+  const setting = design?.character;
+  if (!bucket || !setting?.assetId) return null;
+  const asset = await repo.getImageAsset(setting.assetId);
+  const object = asset ? await bucket.get(imageAssetKey(asset.id)) : null;
+  if (!asset || !object) return null;
+  return { src: bytesToDataUrl(new Uint8Array(await object.arrayBuffer()), asset.contentType), side: setting.side, size: setting.size, roles: setting.roles };
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unexpected error";
 }
@@ -42,7 +53,7 @@ export async function renderPost(
   repo: Repository,
   canva: CanvaClient,
   post: Post,
-  options: { reexport?: boolean; imageBucket?: R2Bucket } = {}
+  options: { reexport?: boolean; imageBucket?: R2Bucket; openAiApiKey?: string } = {}
 ): Promise<void> {
   try {
     await repo.updatePost(post.id, { generationStatus: "rendering", generationError: null });
@@ -65,7 +76,35 @@ export async function renderPost(
       const images = await loadImageData(repo, options.imageBucket, extras.images);
       // Artwork is optional: an account without any renders exactly as before.
       const backgrounds = options.imageBucket ? await loadBackgroundImages(options.imageBucket, account.id).catch(() => ({})) : {};
-      const pptx = await renderDeckPptx({ spec: design, fields: slides.slides, handle: account.instagramHandle, images, structure: slides.structure, backgrounds });
+      const character = (await loadCharacter(repo, options.imageBucket, account.design).catch(() => null)) ?? undefined;
+      // AI design mode: each page is drawn as one picture (only changed pages are drawn again).
+      let pageImages: Record<number, string> | undefined;
+      if (account.design?.aiMode.enabled && options.imageBucket) {
+        const ai = await ensureAiPages({
+          repo,
+          bucket: options.imageBucket,
+          openAiApiKey: options.openAiApiKey,
+          account,
+          postId: post.id,
+          structure: slides.structure,
+          fields: slides.slides,
+          spec: design,
+          images: extras.images,
+          previous: extras.aiPages
+        });
+        pageImages = ai.pictures;
+        for (const warning of ai.warnings) console.error(`ai design ${post.id}: ${warning}`);
+        await repo.updatePost(post.id, {
+          slidesJson: slidesJsonWith(slides.slides, {
+            ...extras,
+            design: extras.design ?? design,
+            structure: slides.structure,
+            aiPages: ai.aiPages,
+            costUsd: addCost(extras.costUsd, "images", ai.costUsd)
+          })
+        });
+      }
+      const pptx = await renderDeckPptx({ spec: design, fields: slides.slides, handle: account.instagramHandle, images, structure: slides.structure, backgrounds, character, title: post.title, pageImages });
       ({ designId } = await canva.importFile({ title: post.title, bytes: pptx, mimeType: PPTX_MIME }));
     }
 

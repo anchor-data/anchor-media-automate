@@ -10,6 +10,7 @@ describe("slides_json extras", () => {
   it("round-trips images, the post's design and its prompt next to the text fields", () => {
     const design = { theme: { accent: "#ff7a59" } };
     const json = slidesJsonWith(slides(), {
+      aiPages: [{ page: 2, key: "ai-pages/p/2-abc.png", hash: "abc" }],
       images: [{ slot: "s1_image", assetId: "a" }],
       design,
       designPrompt: "もっと落ち着いた雰囲気で",
@@ -18,6 +19,7 @@ describe("slides_json extras", () => {
     });
     const extras = deckExtrasFrom(json);
     expect(extras.images).toEqual([{ slot: "s1_image", assetId: "a" }]);
+    expect(extras.aiPages).toEqual([{ page: 2, key: "ai-pages/p/2-abc.png", hash: "abc" }]);
     expect(extras.design).toEqual(design);
     expect(extras.designPrompt).toBe("もっと落ち着いた雰囲気で");
     expect(extras.structure).toEqual(["cover", "point", "point", "cta"]);
@@ -26,17 +28,18 @@ describe("slides_json extras", () => {
   });
 
   it("reads defaults from missing, legacy or malformed slides_json", () => {
-    const empty = { images: [], design: null, designPrompt: "", costUsd: { copy: 0, images: 0, design: 0 }, structure: null };
+    const empty = { aiPages: [], images: [], design: null, designPrompt: "", costUsd: { copy: 0, images: 0, design: 0 }, structure: null };
     expect(deckExtrasFrom(null)).toEqual(empty);
     expect(deckExtrasFrom({ s1_title: "x" }).images).toEqual([]);
     expect(deckExtrasFrom({ design: "bad", designPrompt: 3, costUsd: { copy: "x" }, structure: ["nope"] })).toEqual(empty);
   });
 
   it("omits an empty design from the stored json", () => {
-    const json = slidesJsonWith(slides(), { images: [], design: null, designPrompt: "", costUsd: { copy: 0, images: 0, design: 0 }, structure: null });
+    const json = slidesJsonWith(slides(), { aiPages: [], images: [], design: null, designPrompt: "", costUsd: { copy: 0, images: 0, design: 0 }, structure: null });
     expect("design" in json).toBe(false);
     expect("designPrompt" in json).toBe(false);
     expect("structure" in json).toBe(false);
+    expect("aiPages" in json).toBe(false);
   });
 });
 
@@ -57,7 +60,7 @@ describe("addCosts", () => {
 describe("accountDesignSchema", () => {
   it("defaults to an empty design", () => {
     expect(accountDesignSchema.parse({})).toEqual({
-      spec: null, guideline: "", referenceNote: "", summary: "", updatedAt: null, analysisCostUsd: 0, structure: DEFAULT_STRUCTURE, structureSummary: ""
+      spec: null, guideline: "", referenceNote: "", summary: "", updatedAt: null, analysisCostUsd: 0, structure: DEFAULT_STRUCTURE, structureSummary: "", templates: [], activeTemplateId: null, aiMode: { enabled: false, model: "gpt-image-2", quality: "medium" }, character: { assetId: null, side: "right", size: "m", roles: ["cover", "empathy", "point", "pick", "cta"] }
     });
   });
 
@@ -93,6 +96,8 @@ describe("parseDeckSlides", () => {
     expect(parseDeckSlides({ s1_title: "x" })).toBeNull();
     expect(parseDeckSlides(null)).toBeNull();
     const ok = Object.fromEntries(fieldKeys(DEFAULT_STRUCTURE).map((f) => [f.key, "あ"]));
-    expect(parseDeckSlides({ ...ok, s1_title: "あ".repeat(21) })).toBeNull();
+    // Stored copy is accepted up to the dense cap (an account may use the dense layout); past it, it is rejected.
+    expect(parseDeckSlides({ ...ok, s1_title: "あ".repeat(21) })).not.toBeNull();
+    expect(parseDeckSlides({ ...ok, s1_title: "あ".repeat(27) })).toBeNull();
   });
 });

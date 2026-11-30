@@ -113,3 +113,20 @@ describe("describeStructure", () => {
     expect(text.split("\n")).toHaveLength(5);
   });
 });
+
+describe("dense density limits", () => {
+  it("allows more characters per field than standard, and describes them to the agent", () => {
+    const standard = fieldKeys(["cover", "point", "cta"]).find((f) => f.name === "body");
+    const dense = fieldKeys(["cover", "point", "cta"], "dense").find((f) => f.name === "body");
+    expect(dense!.max).toBeGreaterThan(standard!.max);
+    expect(describeStructure(["cover", "point", "cta"], "dense")).toContain(`s2_body (max ${dense!.max})`);
+  });
+
+  it("validates a long body only when the density is dense", () => {
+    const structure = ["cover", "point", "cta"] as const;
+    const base = Object.fromEntries(Object.keys(slideFieldsSchemaFor(structure).shape).map((key) => [key, ""]));
+    const long = { ...base, s2_body: "あ".repeat(80) };
+    expect(slideFieldsSchemaFor(structure).safeParse(long).success).toBe(false);
+    expect(slideFieldsSchemaFor(structure, "dense").safeParse(long).success).toBe(true);
+  });
+});

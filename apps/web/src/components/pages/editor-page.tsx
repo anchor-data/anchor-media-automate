@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { slideFieldsSchema, type SlideFields } from "@ama/shared";
+import { slideFieldsSchema, stripEmphasis, type SlideFields } from "@ama/shared";
 import { Icon } from "../icon";
 import { RegenerateModal } from "../modals/regenerate-modal";
 import { SlideTile } from "../slide-tile";
@@ -63,7 +63,8 @@ function EditorBody({ post }: { post: MockPost }) {
   const dirtySlides = !sameSlides(fields, serverSlides);
   const dirtyCaption = caption !== post.caption;
   const designUrl = canvaDesignUrl(post.canvaDesignId);
-  const totalChars = fields ? slideDef.fields.reduce((sum, f) => sum + (fields[f.key]?.length ?? 0), 0) : 0;
+  const overLimit = fields ? slideDef.fields.some((f) => shownLength(fields[f.key]) > limitOf(f.key, post.structure)) : false;
+  const totalChars = fields ? slideDef.fields.reduce((sum, f) => sum + shownLength(fields[f.key]), 0) : 0;
 
   const updateField = (key: SlideFieldKey, value: string) =>
     setFields((current) => (current ? { ...current, [key]: value } : current));
@@ -173,7 +174,7 @@ function EditorBody({ post }: { post: MockPost }) {
             ) : previewUrl ? (
               <div className="preview">
                 {/* eslint-disable-next-line @next/next/no-img-element -- signed Canva CDN URLs, not optimizable */}
-                <img src={previewUrl} alt={`スライド ${active + 1}`} onError={refreshExpiredPreview} />
+                <img src={previewUrl} alt={`スライド ${active + 1}`} decoding="async" onError={refreshExpiredPreview} />
               </div>
             ) : (
               <div className={`preview text-preview ${active === 0 ? "dark" : active === 7 ? "accent" : "light"}`}>
@@ -184,7 +185,7 @@ function EditorBody({ post }: { post: MockPost }) {
             <div className="counters small muted">
               {slideDef.fields.map((f) => (
                 <span key={f.key}>
-                  {f.label} {fields?.[f.key]?.length ?? 0}/{limitOf(f.key, post.structure)}字
+                  {f.label} {shownLength(fields?.[f.key])}/{limitOf(f.key, post.structure)}字
                 </span>
               ))}
               <span className="ok-text strong">合計 {totalChars}字</span>
@@ -257,19 +258,20 @@ function EditorBody({ post }: { post: MockPost }) {
                       <span className="label">
                         {f.label}
                         <span className="muted small">
-                          {fields[f.key]?.length ?? 0}/{limitOf(f.key, post.structure)}
+                          {shownLength(fields[f.key])}/{limitOf(f.key, post.structure)}
                         </span>
                       </span>
                       <input
                         className="input"
                         value={fields[f.key] ?? ""}
-                        maxLength={limitOf(f.key, post.structure)}
+                        placeholder="強調は {{語}}、ボックスは [[語]]"
+                        aria-invalid={shownLength(fields[f.key]) > limitOf(f.key, post.structure)}
                         disabled={!editable}
                         onChange={(e) => updateField(f.key, e.target.value)}
                       />
                     </label>
                   ))}
-                  <button className="btn primary" disabled={!editable || !dirtySlides || saving} onClick={() => void saveSlides()}>
+                  <button className="btn primary" disabled={!editable || !dirtySlides || saving || overLimit} onClick={() => void saveSlides()}>
                     {saving ? "Canvaに反映中…" : "変更をCanvaに反映"}
                   </button>
                 </div>
@@ -340,6 +342,9 @@ function EditorBody({ post }: { post: MockPost }) {
 }
 
 const GENERATING_SET: Record<string, true> = { pending: true, generating_copy: true, rendering: true };
+
+/** Visible characters of a field: {{ }} emphasis markers are not text. */
+const shownLength = (value: string | undefined): number => Array.from(stripEmphasis(value ?? "")).length;
 
 export function EditorPage({ postId }: { postId: string }) {
   const { posts, loading, selectPost } = useWorkspace();

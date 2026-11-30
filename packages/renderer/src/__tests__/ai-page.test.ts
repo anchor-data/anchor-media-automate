@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { buildAiPagePrompt, expectedTexts, missingTexts, normalizeForMatch, pageTexts, readPageText, textCoverage } from "../ai-page";
+import { DEFAULT_DESIGN_SPEC } from "../spec";
+
+const structure = ["cover", "empathy", "point", "cta"] as const;
+
+describe("pageTexts / expectedTexts", () => {
+  const fields = { s1_title: "円満退職の{{最終面談}}", s1_sub: "失敗しない技術", s3_num: "1", s3_head: "誠実さ", s3_body: "× 愚痴を言う\n× 批判する" };
+
+  it("collects the page's non-empty fields in field order", () => {
+    expect(pageTexts(structure, 1, fields).map((t) => t.name)).toEqual(["title", "sub"]);
+    expect(pageTexts(structure, 2, fields)).toEqual([]);
+    expect(pageTexts(structure, 9, fields)).toEqual([]);
+  });
+
+  it("expects visible text only: no markers, list lines separately", () => {
+    expect(expectedTexts(pageTexts(structure, 1, fields))).toEqual(["円満退職の最終面談", "失敗しない技術"]);
+    expect(expectedTexts(pageTexts(structure, 3, fields))).toEqual(["1", "誠実さ", "× 愚痴を言う", "× 批判する"]);
+  });
+});
+
+describe("text matching", () => {
+  it("normalizes width, spaces and punctuation", () => {
+    expect(normalizeForMatch("円満 退職の「最終」面談！")).toBe(normalizeForMatch("円満退職の最終面談"));
+    expect(normalizeForMatch("ＡＢＣ１２３")).toBe("abc123");
+  });
+
+  it("covers: exact for short texts, tolerant for long ones", () => {
+    expect(textCoverage("最終面談", "円満退職の\n最終面談\n5つの秘訣")).toBe(1);
+    expect(textCoverage("最終面談", "最終面接")).toBe(0);
+    const long = "退職理由に関係なく、まず感謝を伝えること。円満さが増します。";
+    expect(textCoverage(long, long.replace("円満さ", "円満ざ"))).toBeGreaterThan(0.88);
+    expect(textCoverage(long, "全然違う文章です")).toBeLessThan(0.3);
+  });
+
+  it("lists the texts the page does not show", () => {
+    const seen = "円満退職の\n最終面接\n失敗しない技術";
+    expect(missingTexts(["円満退職の最終面談", "失敗しない技術"], seen)).toEqual(["円満退職の最終面談"]);
+    expect(missingTexts(["失敗しない技術"], seen)).toEqual([]);
+  });
+});
+
+describe("buildAiPagePrompt", () => {
+  const base = { role: "cover" as const, page: 1, total: 6, spec: DEFAULT_DESIGN_SPEC, styleReferences: 2, hasCharacter: false, hasPicture: false };
+  const texts = pageTexts(structure, 1, { s1_title: "円満退職の{{最終面談}}", s1_sub: "失敗しない技術" });
+
+  it("gives the exact copy, the role brief and the no-copy rule", () => {
+    const prompt = buildAiPagePrompt({ ...base, texts });
+    expect(prompt).toContain("page 1 of 6");
+    expect(prompt).toContain("「円満退職の最終面談」");
+    expect(prompt).toContain("「最終面談」 larger");
+    expect(prompt).toContain("COVER");
+    expect(prompt).toContain("NEVER copy the references' words");
+    expect(prompt).toContain("EXACTLY");
+    expect(prompt).not.toContain("{{");
+  });
+
+  it("describes boxed highlights and lists", () => {
+    const prompt = buildAiPagePrompt({ ...base, role: "point", texts: pageTexts(["cover", "point", "cta"], 2, { s2_head: "NG", s2_body: "特に[[感謝]]を。" }) });
+    expect(prompt).toContain("on a filled box");
+  });
+
+  it("mentions the character, the picture and corrections only when given", () => {
+    const plain = buildAiPagePrompt({ ...base, texts });
+    expect(plain).not.toContain("FIXED CHARACTER");
+    expect(plain).not.toContain("CORRECTION");
+    const full = buildAiPagePrompt({ ...base, texts, hasCharacter: true, hasPicture: true, fix: ["失敗しない技術"] });
+    expect(full).toContain("FIXED CHARACTER");
+    expect(full).toContain("PICTURE chosen");
+    expect(full).toContain("CORRECTION");
+    expect(full).toContain("「失敗しない技術」");
+  });
+});
+
+describe("readPageText", () => {
+  it("returns the transcribed lines and the usage", async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ lines: ["円満退職の", "最終面談"] }) } }], usage: { prompt_tokens: 100, completion_tokens: 10 } }), { status: 200 })) as typeof fetch;
+    const result = await readPageText({ apiKey: "k", image: "data:image/png;base64,AAAA", fetchImpl });
+    expect(result.text).toBe("円満退職の\n最終面談");
+  });
+
+  it("fails clearly without a key and on an API error", async () => {
+    await expect(readPageText({ image: "x" })).rejects.toThrow("not configured");
+    const fetchImpl = (async () => new Response("no", { status: 500 })) as typeof fetch;
+    await expect(readPageText({ apiKey: "k", image: "x", fetchImpl })).rejects.toThrow("500");
+  });
+});

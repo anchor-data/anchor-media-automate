@@ -1,0 +1,46 @@
+import { accountDesignSchema, addTemplate, applyTemplate, removeTemplate, renameTemplate, snapshotLive, MAX_DESIGN_TEMPLATES } from "@ama/shared";
+import { describe, expect, it } from "vitest";
+
+const NOW = "2026-11-30T10:00:00.000Z";
+const live = () => accountDesignSchema.parse({ spec: { theme: { bg: "#ffffff" } }, summary: "live" });
+
+describe("design templates", () => {
+  it("adds a template without touching the live design or the input", () => {
+    const design = live();
+    const next = addTemplate(design, { name: "  試す  ", spec: { theme: { bg: "#000000" } } }, "t1", NOW);
+    expect(design.templates).toHaveLength(0);
+    expect(next.templates).toEqual([expect.objectContaining({ id: "t1", name: "試す", summary: "live" })]);
+    expect(next.spec).toEqual(design.spec);
+  });
+
+  it("keeps the previous look as a template when applying another one", () => {
+    const withOne = addTemplate(live(), { name: "B", spec: { theme: { bg: "#111111" } } }, "b", NOW);
+    const applied = applyTemplate(withOne, "b", "backup", NOW)!;
+    expect(applied.spec).toEqual({ theme: { bg: "#111111" } });
+    expect(applied.activeTemplateId).toBe("b");
+    const backup = applied.templates.find((template) => template.id === "backup");
+    expect(backup?.spec).toEqual({ theme: { bg: "#ffffff" } });
+  });
+
+  it("does not duplicate a look that is already saved", () => {
+    const saved = snapshotLive(live(), "A", "a", NOW)!;
+    const other = addTemplate(saved, { name: "B", spec: { x: 1 } }, "b", NOW);
+    const applied = applyTemplate(other, "b", "backup", NOW)!;
+    expect(applied.templates.map((template) => template.id)).toEqual(["a", "b"]);
+  });
+
+  it("returns null for unknown templates and clears active on delete", () => {
+    const withOne = addTemplate(live(), { name: "B", spec: { x: 1 } }, "b", NOW);
+    expect(applyTemplate(withOne, "nope", "x", NOW)).toBeNull();
+    expect(removeTemplate(withOne, "nope", NOW)).toBeNull();
+    const applied = applyTemplate(withOne, "b", "backup", NOW)!;
+    expect(removeTemplate(applied, "b", NOW)!.activeTemplateId).toBeNull();
+    expect(renameTemplate(withOne, "b", " 新 ", NOW)!.templates[0]!.name).toBe("新");
+  });
+
+  it("refuses to go past the template limit", () => {
+    let design = live();
+    for (let i = 0; i < MAX_DESIGN_TEMPLATES; i++) design = addTemplate(design, { name: `t${i}`, spec: { i } }, `t${i}`, NOW);
+    expect(() => addTemplate(design, { name: "x", spec: {} }, "x", NOW)).toThrow();
+  });
+});

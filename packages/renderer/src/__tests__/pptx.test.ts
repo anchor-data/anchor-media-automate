@@ -167,3 +167,21 @@ describe("per-role page background in the pptx", () => {
     expect(await slideXml(zip, 2)).not.toContain("10231F");
   });
 });
+
+describe("AI design mode pages", () => {
+  // a 1x1 PNG
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+  it("draws a page that has a finished picture as that picture only, and lays out the other pages as usual", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { renderDeckPptx } = await import("../pptx");
+    const { DEFAULT_DESIGN_SPEC } = await import("../spec");
+    const fields = { s1_title: "t", s1_sub: "s", s2_head: "ここは画像" };
+    const zip = await JSZip.loadAsync(await renderDeckPptx({ spec: DEFAULT_DESIGN_SPEC, fields, handle: "@a", structure: ["cover", "empathy", "cta"], pageImages: { 2: png } }));
+    const slide1 = await zip.file("ppt/slides/slide1.xml")!.async("string");
+    const slide2 = await zip.file("ppt/slides/slide2.xml")!.async("string");
+    expect(slide1).toContain("<a:t>t</a:t>"); // laid out
+    expect(slide2).not.toContain("<a:t>"); // only a picture: no text boxes
+    expect(slide2).toContain("<p:pic>");
+  });
+});

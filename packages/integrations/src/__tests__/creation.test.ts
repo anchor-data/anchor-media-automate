@@ -138,20 +138,28 @@ describe("validateDeck images", () => {
   };
   const base = { postType: "knowhow", slides: validSlides(), caption: "c", hashtags: [] };
 
+  /** Pictures on half of the content pages (pages 2-7 of the default deck, so three of them). */
+  const enough = ["s2_image", "s3_image", "s4_image"].map((slot) => ({ slot, assetId: "img_1" }));
+
   it("accepts images that reference known assets", () => {
-    const result = validateDeck(
-      { ...base, images: [{ slot: "s1_image", assetId: "img_1" }] },
-      { idea, guideline, imageAssets: [asset] }
-    );
+    const result = validateDeck({ ...base, images: enough }, { idea, guideline, imageAssets: [asset] });
     expect(result.ok).toBe(true);
   });
 
   it("rejects an unknown asset id", () => {
     const result = validateDeck(
-      { ...base, images: [{ slot: "s1_image", assetId: "nope" }] },
+      { ...base, images: [...enough, { slot: "s5_image", assetId: "nope" }] },
       { idea, guideline, imageAssets: [asset] }
     );
     expect(result).toEqual({ ok: false, errors: [expect.stringContaining("Unknown image asset: nope")] });
+  });
+
+  it("asks for pictures on at least half of the content pages when assets are registered", () => {
+    const none = validateDeck({ ...base }, { idea, guideline, imageAssets: [asset] });
+    expect(none).toEqual({ ok: false, errors: [expect.stringContaining("Too few pictures")] });
+    const cover = validateDeck({ ...base, images: [{ slot: "s1_image", assetId: "img_1" }] }, { idea, guideline, imageAssets: [asset] });
+    expect(cover.ok).toBe(false); // the cover does not count toward the content pages
+    expect(validateDeck({ ...base }, { idea, guideline }).ok).toBe(true); // nothing to place: no demand
   });
 
   it("rejects the same slot used twice", () => {
@@ -182,7 +190,7 @@ describe("validateDeck imagePrompts", () => {
 
   it("accepts scene prompts when image generation is enabled", () => {
     const result = validateDeck(
-      { ...base, imagePrompts: [{ slot: "s2_image", scene: "夜のキッチンで冷蔵庫をのぞく" }] },
+      { ...base, imagePrompts: ["s2_image", "s3_image", "s4_image"].map((slot) => ({ slot, scene: "夜のキッチンで冷蔵庫をのぞく" })) },
       { idea, guideline, imageGeneration: true }
     );
     expect(result.ok).toBe(true);

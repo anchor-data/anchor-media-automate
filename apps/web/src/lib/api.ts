@@ -244,7 +244,61 @@ export type AccountDesignView = {
   structure: SlideRole[];
   structureSummary: string;
   hasDesign: boolean;
+  /** Saved templates (snapshots of the design) and the one last applied. */
+  templates: DesignTemplateView[];
+  activeTemplateId: string | null;
+  /** The account's fixed character (an asset-library image) drawn behind the text. */
+  character: CharacterSetting;
+  /** AI design mode: every page is drawn as one picture by an image model. */
+  aiMode: AiModeSetting;
 };
+
+export type AiModeSetting = { enabled: boolean; model: "gpt-image-2" | "gpt-image-1.5"; quality: "medium" | "high" };
+
+/** Turn the AI design mode on or off. */
+export async function saveAccountAiMode(accountId: string, aiMode: AiModeSetting) {
+  return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/ai-mode`, { method: "PUT", body: JSON.stringify(aiMode) });
+}
+
+export type CharacterSetting = {
+  assetId: string | null;
+  side: "left" | "right";
+  size: "s" | "m" | "l";
+  roles: SlideRole[];
+};
+
+/** Set the fixed character, or clear it with `assetId: null`. */
+export async function saveAccountCharacter(accountId: string, character: CharacterSetting) {
+  return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/character`, { method: "PUT", body: JSON.stringify(character) });
+}
+
+export type DesignTemplateView = {
+  id: string;
+  name: string;
+  /** The template's design; may predate newer fields, so parse before drawing. */
+  spec: Record<string, unknown>;
+  summary: string;
+  structure: SlideRole[];
+  createdAt: string;
+};
+
+/** Create a template without changing the live design: a copy of it, or a new one derived from the saved references. */
+export async function createDesignTemplate(accountId: string, body: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: SlideRole[] }) {
+  return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** Make a template the live design (the look it replaces is kept as a template). */
+export async function applyDesignTemplate(accountId: string, templateId: string) {
+  return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}/apply`, { method: "POST" });
+}
+
+export async function renameDesignTemplate(accountId: string, templateId: string, name: string) {
+  return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}`, { method: "PATCH", body: JSON.stringify({ name }) });
+}
+
+export async function deleteDesignTemplate(accountId: string, templateId: string) {
+  return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}`, { method: "DELETE" });
+}
 
 export async function getAccountDesign(accountId: string) {
   return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design`);

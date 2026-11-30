@@ -140,13 +140,14 @@ export function logOpenAiRunCost(label: string, model: unknown, outcome: unknown
 
 /**
  * USD per 1M tokens for the image models (text input / image input / image output): gpt-image-1 $5 / $10 / $40,
- * gpt-image-1-mini $2 / $2.5 / $8, gpt-image-1.5 $5 / $8 / $32.
+ * gpt-image-1-mini $2 / $2.5 / $8, gpt-image-1.5 $5 / $8 / $32, gpt-image-2 $5 / $8 / $30.
  * https://developers.openai.com/api/docs/pricing
  */
 const IMAGE_MODEL_RATES = [
   { id: "gpt-image-1", textInput: 5, imageInput: 10, output: 40 },
   { id: "gpt-image-1-mini", textInput: 2, imageInput: 2.5, output: 8 },
-  { id: "gpt-image-1.5", textInput: 5, imageInput: 8, output: 32 }
+  { id: "gpt-image-1.5", textInput: 5, imageInput: 8, output: 32 },
+  { id: "gpt-image-2", textInput: 5, imageInput: 8, output: 30 }
 ] as const;
 
 /** Token usage as OpenAI's images endpoints report it. */

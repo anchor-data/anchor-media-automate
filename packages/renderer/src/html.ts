@@ -21,6 +21,26 @@ function withOpacity(color: string, opacity: number | undefined): string {
 const boxCss = (b: Box) => `left: ${b.x}px; top: ${b.y}px; width: ${b.w}px; height: ${b.h}px;`;
 const JUSTIFY = { left: "flex-start", center: "center", right: "flex-end" } as const;
 
+function runsHtml(el: Extract<LayoutEl, { type: "text" }>): string {
+  if (!el.runs) return esc(el.text);
+  // One inline wrapper: the text box is a flex container, so loose runs would become side-by-side flex items.
+  return `<span>${runsInner(el.runs)}</span>`;
+}
+
+function runsInner(runs: NonNullable<Extract<LayoutEl, { type: "text" }>["runs"]>): string {
+  return runs
+    .map((run) => {
+      const style = [
+        run.color ? `color: ${run.color}` : "",
+        run.box ? `background: ${run.box.fill}; padding: 0 0.16em; border-radius: 10px; box-decoration-break: clone; -webkit-box-decoration-break: clone` : "",
+        run.scale && run.scale !== 1 ? `font-size: ${Math.round(run.scale * 100)}%` : "",
+        run.underline ? "text-decoration: underline; text-underline-offset: 8px; text-decoration-thickness: 6px" : ""
+      ].filter(Boolean).join("; ");
+      return style ? `<span style="${style}">${esc(run.text)}</span>` : esc(run.text);
+    })
+    .join("");
+}
+
 function element(el: LayoutEl, spec: DesignSpec): string {
   const role = el.role ? ` data-role="${el.role}"` : "";
   if (el.type === "shape") {
@@ -37,7 +57,21 @@ function element(el: LayoutEl, spec: DesignSpec): string {
   }
   const fill = el.fill ? `background: ${el.fill}; border-radius: ${el.radius ?? 0}px;` : "";
   const underline = el.underline ? " text-decoration: underline; text-underline-offset: 12px;" : "";
-  return `<div class="el text"${role} style="${boxCss(el.box)} font-size: ${Math.round(el.px)}px; font-weight: ${el.weight}; color: ${el.color}; text-align: ${el.align}; justify-content: ${JUSTIFY[el.align]}; align-items: ${el.valign === "top" ? "flex-start" : "center"};${underline} ${fill}">${esc(el.text)}</div>`;
+  return `<div class="el text"${role} style="${boxCss(el.box)} font-size: ${Math.round(el.px)}px; font-weight: ${el.weight}; color: ${el.color}; text-align: ${el.align}; justify-content: ${JUSTIFY[el.align]}; align-items: ${el.valign === "top" ? "flex-start" : "center"};${underline}${el.effect ? effectCss(el.effect) : ""} ${fill}">${runsHtml(el)}</div>`;
+}
+
+/** CSS for a heading's depth effect. Sizes are in px of the 1080-wide slide. */
+function effectCss(effect: NonNullable<Extract<LayoutEl, { type: "text" }>["effect"]>): string {
+  const c = effect.color;
+  if (effect.kind === "shadow") return ` text-shadow: 5px 7px 0 ${c};`;
+  if (effect.kind === "outline") return ` -webkit-text-stroke: 7px ${c}; paint-order: stroke fill;`;
+  if (effect.kind === "layered") {
+    // Outline in the accent color, then a hard offset shadow stacked behind it.
+    const shadow = Array.from({ length: 8 }, (_, i) => `${i + 3}px ${i + 5}px 0 ${c}`).join(", ");
+    return ` -webkit-text-stroke: 6px ${effect.accent ?? c}; paint-order: stroke fill; text-shadow: ${shadow};`;
+  }
+  const stack = Array.from({ length: 9 }, (_, i) => `${i + 1}px ${i + 1}px 0 ${c}`).join(", ");
+  return ` text-shadow: ${stack};`;
 }
 
 function css(spec: DesignSpec): string {

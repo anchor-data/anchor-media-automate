@@ -16,7 +16,7 @@ export type GenerateSlideImageInput = {
   references: readonly ReferenceImage[];
   model?: string;
   /** Output size; default square. Backgrounds use the tall 1024x1536. */
-  size?: "1024x1024" | "1024x1536" | "1536x1024";
+  size?: "1024x1024" | "1024x1280" | "1024x1536" | "1536x1024";
   /** Image model quality. Default is the model's own (high, about 4x the price of medium). */
   quality?: "low" | "medium" | "high";
   /** png (default) or jpeg (about a tenth of the size, for full-page artwork). */
