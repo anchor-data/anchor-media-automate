@@ -1,8 +1,9 @@
 import type { Repository } from "@ama/db";
 import { bytesToDataUrl, type CanvaClient } from "@ama/integrations";
 import { PPTX_MIME, renderDeckPptx, resolvePostDesign } from "@ama/renderer";
-import { DEFAULT_STRUCTURE, deckExtrasFrom, parseDeckSlides, slidesJsonWith } from "@ama/shared";
+import { DEFAULT_STRUCTURE, addCost, deckExtrasFrom, parseDeckSlides, slidesJsonWith } from "@ama/shared";
 import type { AccountDesign, Post, SlideImage } from "@ama/shared";
+import { ensureAiPages } from "./ai-pages";
 import { loadBackgroundImages } from "./design-backgrounds";
 import { imageAssetKey } from "./image-assets";
 
@@ -52,7 +53,7 @@ export async function renderPost(
   repo: Repository,
   canva: CanvaClient,
   post: Post,
-  options: { reexport?: boolean; imageBucket?: R2Bucket } = {}
+  options: { reexport?: boolean; imageBucket?: R2Bucket; openAiApiKey?: string } = {}
 ): Promise<void> {
   try {
     await repo.updatePost(post.id, { generationStatus: "rendering", generationError: null });
@@ -76,7 +77,34 @@ export async function renderPost(
       // Artwork is optional: an account without any renders exactly as before.
       const backgrounds = options.imageBucket ? await loadBackgroundImages(options.imageBucket, account.id).catch(() => ({})) : {};
       const character = (await loadCharacter(repo, options.imageBucket, account.design).catch(() => null)) ?? undefined;
-      const pptx = await renderDeckPptx({ spec: design, fields: slides.slides, handle: account.instagramHandle, images, structure: slides.structure, backgrounds, character, title: post.title });
+      // AI design mode: each page is drawn as one picture (only changed pages are drawn again).
+      let pageImages: Record<number, string> | undefined;
+      if (account.design?.aiMode.enabled && options.imageBucket) {
+        const ai = await ensureAiPages({
+          repo,
+          bucket: options.imageBucket,
+          openAiApiKey: options.openAiApiKey,
+          account,
+          postId: post.id,
+          structure: slides.structure,
+          fields: slides.slides,
+          spec: design,
+          images: extras.images,
+          previous: extras.aiPages
+        });
+        pageImages = ai.pictures;
+        for (const warning of ai.warnings) console.error(`ai design ${post.id}: ${warning}`);
+        await repo.updatePost(post.id, {
+          slidesJson: slidesJsonWith(slides.slides, {
+            ...extras,
+            design: extras.design ?? design,
+            structure: slides.structure,
+            aiPages: ai.aiPages,
+            costUsd: addCost(extras.costUsd, "images", ai.costUsd)
+          })
+        });
+      }
+      const pptx = await renderDeckPptx({ spec: design, fields: slides.slides, handle: account.instagramHandle, images, structure: slides.structure, backgrounds, character, title: post.title, pageImages });
       ({ designId } = await canva.importFile({ title: post.title, bytes: pptx, mimeType: PPTX_MIME }));
     }
 

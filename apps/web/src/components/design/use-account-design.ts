@@ -12,7 +12,9 @@ import {
   createDesignTemplate,
   deleteDesignTemplate,
   renameDesignTemplate,
+  saveAccountAiMode,
   saveAccountCharacter,
+  type AiModeSetting,
   type CharacterSetting,
   deleteDesignReference,
   designBackgroundUrl,
@@ -32,7 +34,7 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-export type DesignBusy = "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
+export type DesignBusy = "ai-mode" | "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
 
 /** A saved reference screenshot and the page of the carousel it shows (null = not said). */
 export type SavedReference = { name: string; page: number | null; url: string };
@@ -259,8 +261,11 @@ export function useAccountDesign(accountId: string) {
     /** Save the guideline and reference note only. */
     saveNotes: async () => (await run("save", () => saveAccountDesignNotes(accountId, { guideline, referenceNote }), "ガイドラインを保存しました", "保存に失敗しました")) !== null,
     /** Create a template (a copy of the live design, or a new one from the references and this form) without changing the live design. */
-    createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "faithful" | "balanced" | "bold"; structure?: readonly SlideRole[] }) =>
+    createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: readonly SlideRole[] }) =>
       (await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした")) !== null,
+    /** Turn the AI design mode on or off. */
+    saveAiMode: async (aiMode: AiModeSetting) =>
+      (await run("ai-mode", () => saveAccountAiMode(accountId, aiMode), aiMode.enabled ? "AIデザインモードをオンにしました。以降の投稿に反映されます" : "AIデザインモードをオフにしました", "設定を保存できませんでした")) !== null,
     /** Set or clear the account's fixed character. */
     saveCharacter: async (character: CharacterSetting) =>
       (await run("character", () => saveAccountCharacter(accountId, character), "キャラクターを保存しました。以降の投稿に反映されます", "キャラクターを保存できませんでした")) !== null,

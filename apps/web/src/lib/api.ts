@@ -249,7 +249,16 @@ export type AccountDesignView = {
   activeTemplateId: string | null;
   /** The account's fixed character (an asset-library image) drawn behind the text. */
   character: CharacterSetting;
+  /** AI design mode: every page is drawn as one picture by an image model. */
+  aiMode: AiModeSetting;
 };
+
+export type AiModeSetting = { enabled: boolean; model: "gpt-image-2" | "gpt-image-1.5"; quality: "medium" | "high" };
+
+/** Turn the AI design mode on or off. */
+export async function saveAccountAiMode(accountId: string, aiMode: AiModeSetting) {
+  return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/ai-mode`, { method: "PUT", body: JSON.stringify(aiMode) });
+}
 
 export type CharacterSetting = {
   assetId: string | null;
@@ -274,7 +283,7 @@ export type DesignTemplateView = {
 };
 
 /** Create a template without changing the live design: a copy of it, or a new one derived from the saved references. */
-export async function createDesignTemplate(accountId: string, body: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "faithful" | "balanced" | "bold"; structure?: SlideRole[] }) {
+export async function createDesignTemplate(accountId: string, body: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: SlideRole[] }) {
   return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates`, { method: "POST", body: JSON.stringify(body) });
 }
 

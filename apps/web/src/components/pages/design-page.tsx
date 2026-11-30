@@ -4,6 +4,7 @@ import { useState } from "react";
 import { imageAssetFileUrl } from "../../lib/api";
 import { PageTopbar } from "../ui/page";
 import { useWorkspace } from "../workspace-context";
+import { AiModeSettings } from "../design/ai-mode-settings";
 import { CharacterSettings } from "../design/character-settings";
 import { DesignSummary } from "../design/design-summary";
 import { TemplateCreateModal } from "../design/template-create-modal";
@@ -44,6 +45,7 @@ export function DesignPage() {
               onRename={state.renameTemplate}
               onDelete={state.deleteTemplate}
             />
+            <AiModeSettings aiMode={design.aiMode} disabled={busy !== null || !apiReady} onSave={state.saveAiMode} />
             <CharacterSettings accountId={activeAccountId} character={design.character} disabled={busy !== null || !apiReady} onSave={state.saveCharacter} />
             <div className="stack gap-12">
               <h3 className="pane-title" style={{ margin: 0 }}>いま使っているデザイン</h3>

@@ -158,3 +158,17 @@ it("warns the bold level off the dense layout and toward big type", async () => 
   expect(bold).toContain("never pick it just to look busy");
   expect(bold).toContain("ghost number");
 });
+
+it("replica level asks for an exact match of the look but never of text, names or faces", async () => {
+  const { buildReferencePrompt, CREATIVITY_LEVELS } = await import("../design");
+  expect(CREATIVITY_LEVELS).toContain("replica");
+  const prompt = buildReferencePrompt({ creativity: "replica" });
+  expect(prompt).toContain("REPLICA");
+  expect(prompt).toContain("measured pixel palettes");
+  expect(prompt).toContain("never copy their text, hashtags, names, faces");
+});
+
+it("tells the model not to invent a panel for full-bleed pages", async () => {
+  const { buildReferencePrompt } = await import("../design");
+  expect(buildReferencePrompt({})).toContain("Do NOT invent a white or cream card");
+});

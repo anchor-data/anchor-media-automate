@@ -12,6 +12,7 @@ import type { useAccountDesign } from "./use-account-design";
 type DesignState = ReturnType<typeof useAccountDesign>;
 
 const CREATIVITY_OPTIONS = [
+  { value: "replica", label: "完全に寄せる", hint: "参考画像の色・文字効果・部品を、できる限りそのまま再現します(文章・名前・顔・キャラ・ロゴはコピーしません)" },
   { value: "faithful", label: "参考に忠実", hint: "参考画像に写っているものだけを再現します" },
   { value: "balanced", label: "バランス", hint: "参考に沿いつつ、効果的な所だけ演出を足します" },
   { value: "bold", label: "大胆", hint: "参考の雰囲気を保ちながら、質感・立体文字・吹き出しなどを積極的に使って個性を出します" }
@@ -34,7 +35,7 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
   const hasDesign = design?.hasDesign ?? false;
   const [name, setName] = useState("");
   const [source, setSource] = useState<"current" | "generate">("generate");
-  const [creativity, setCreativity] = useState<"faithful" | "balanced" | "bold">("balanced");
+  const [creativity, setCreativity] = useState<"replica" | "faithful" | "balanced" | "bold">("balanced");
   const [rows, setRows] = useState<BoardRow[]>(() => newRows(design?.structure ?? []));
 
   const roles = rows.map((row) => row.role);

@@ -15,6 +15,7 @@ import {
   TemplateLimitError,
   accountDesignSchema,
   addTemplate,
+  aiModeSchema,
   applyTemplate,
   autoRunSettingsSchema,
   characterSchema,
@@ -461,5 +462,17 @@ accountRoutes.put("/accounts/:id/design/character", async (c) => {
   }
   const current = account.design ?? accountDesignSchema.parse({});
   const updated = await repo.updateAccountDesign(account.id, { ...current, character: parsed.data, updatedAt: new Date().toISOString() });
+  return c.json({ design: designView(updated?.design) });
+});
+
+/** Turn the AI design mode (pages drawn as pictures by an image model) on or off and pick its model and quality. */
+accountRoutes.put("/accounts/:id/design/ai-mode", async (c) => {
+  const parsed = aiModeSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  const repo = createRepo(c.env);
+  const account = await repo.getAccount(c.req.param("id"));
+  if (!account) return c.json({ error: "Account not found" }, 404);
+  const current = account.design ?? accountDesignSchema.parse({});
+  const updated = await repo.updateAccountDesign(account.id, { ...current, aiMode: parsed.data, updatedAt: new Date().toISOString() });
   return c.json({ design: designView(updated?.design) });
 });

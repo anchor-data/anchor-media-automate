@@ -1,0 +1,185 @@
+import { ROLE_FIELDS, parseEmphasis, roleOf, stripEmphasis, type SlideRole } from "@ama/shared";
+import { usageOf, type ChatResponse, type ModelUsage } from "./nl";
+import type { DesignSpec } from "./spec";
+
+/**
+ * AI design mode: one finished picture per page, text included. The image model draws the page from
+ * the account's reference screenshots; a vision model then reads the page back so wrong characters
+ * are caught and the page is drawn again.
+ */
+
+/** Size of a page picture (4:5, like the slide). */
+export const AI_PAGE_SIZE = "1024x1280" as const;
+/** Fallback when the image API rejects the 4:5 size; the picture is then cropped to 4:5 when placed. */
+export const AI_PAGE_SIZE_FALLBACK = "1024x1536" as const;
+
+export interface AiPageText {
+  /** Field name within the page (`head`, `body`...). */
+  name: string;
+  /** The copy as stored, with `{{ }}` / `[[ ]]` markers. */
+  raw: string;
+}
+
+/** The non-empty text fields of one page (1-based), in field order. */
+export function pageTexts(structure: readonly SlideRole[], page: number, fields: Readonly<Record<string, string>>): AiPageText[] {
+  const role = roleOf(structure, page);
+  if (!role) return [];
+  return ROLE_FIELDS[role]
+    .map((field) => ({ name: field.name, raw: (fields[`s${page}_${field.name}`] ?? "").trim() }))
+    .filter((text) => text.raw !== "");
+}
+
+/** Texts that must appear on the finished page: visible text only (no markers), list lines on their own. */
+export function expectedTexts(texts: readonly AiPageText[]): string[] {
+  return texts.flatMap((text) =>
+    stripEmphasis(text.raw)
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+  );
+}
+
+/** Comparable form of a text: NFKC, no spaces, no punctuation or marks that readers drop or vary. */
+export function normalizeForMatch(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s　"'`´‘’“”「」『』（）()［］\[\]【】<>・･.,、。，．!?！？…‥:：;；\-ー~〜～→←↑↓×✕✗✓●▶▷◆◇■□▲△※*＊\/／\\＼]/g, "");
+}
+
+function bigrams(text: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i + 1 < text.length; i++) out.push(text.slice(i, i + 2));
+  return out;
+}
+
+/** Share (0-1) of the expected text found in what was read from the page: exact for short texts, bigram overlap for long ones. */
+export function textCoverage(expected: string, seen: string): number {
+  const want = normalizeForMatch(expected);
+  const have = normalizeForMatch(seen);
+  if (want === "") return 1;
+  if (have.includes(want)) return 1;
+  if (want.length <= 4) return 0;
+  const pairs = bigrams(want);
+  const available = new Set(bigrams(have));
+  return pairs.filter((pair) => available.has(pair)).length / pairs.length;
+}
+
+/** Coverage needed per text: short headings must be exact, longer copy may lose a character to reading errors. */
+const LONG_TEXT_THRESHOLD = 0.88;
+
+/** The expected texts that the page does not show correctly. */
+export function missingTexts(expected: readonly string[], seen: string): string[] {
+  return expected.filter((text) => {
+    const coverage = textCoverage(text, seen);
+    return normalizeForMatch(text).length <= 6 ? coverage < 1 : coverage < LONG_TEXT_THRESHOLD;
+  });
+}
+
+const ROLE_BRIEF: Record<SlideRole, string> = {
+  cover: "COVER: a poster-like hook. The title is the hero: set it in huge, heavy type filling most of the page (2-4 lines), with the strongest depth treatment (outline / shadow) the references use. The sub line sits below it in a pill or label. Add the references' cover furniture (tag, swipe cue) when they show it.",
+  empathy: "PROBLEM PAGE: the reader's worry. Put the heading in a speech or thought bubble when the references do, with the body as a short statement beneath it. One strong visual idea, lots of breathing room.",
+  point: "POINT PAGE: a numbered know-how page. Show the big number, the heading, and the body. Make the first sentence of the body the largest line (the statement) and the rest smaller, supporting it.",
+  pick: "SUMMARY PAGE: a label, a heading and a short body or list. Use a boxed list when the body lines start with a mark such as ×.",
+  cta: "CLOSING PAGE: a short heading and a button-like call to action (pill). Keep it punchy and uncluttered."
+};
+
+export interface AiPagePromptInput {
+  role: SlideRole;
+  page: number;
+  total: number;
+  texts: readonly AiPageText[];
+  spec: DesignSpec;
+  /** The owner's written design guideline and the AI's summary of the design. */
+  guideline?: string;
+  summary?: string;
+  /** Number of style references attached first, then whether a character / picture reference follows. */
+  styleReferences: number;
+  hasCharacter: boolean;
+  hasPicture: boolean;
+  /** Texts the last attempt got wrong, so the next one takes care of exactly those. */
+  fix?: readonly string[];
+  /** Account handle, drawn small in the footer when given. */
+  handle?: string;
+}
+
+const LABEL: Record<string, string> = { title: "Title", sub: "Sub line", head: "Heading", body: "Body", num: "Big number", label: "Label", cta: "Button text" };
+
+function describeText(text: AiPageText): string {
+  const runs = parseEmphasis(text.raw);
+  const marked = runs.filter((run) => run.emphasis);
+  const notes = marked.map((run) => (run.box ? `「${run.text}」 on a filled box (big colored text on a white box)` : `「${run.text}」 larger, in the highlight color and underlined`));
+  const visible = stripEmphasis(text.raw);
+  const lines = visible.includes("\n") ? "; one line each, keep the line breaks and the leading marks" : "";
+  return `- ${LABEL[text.name] ?? text.name}: 「${visible.replace(/\n/g, "」/「")}」${lines}${notes.length > 0 ? ` (emphasis: ${notes.join("; ")})` : ""}`;
+}
+
+/** The prompt for one page picture. The style comes from the attached references; the copy is given exactly. */
+export function buildAiPagePrompt(input: AiPagePromptInput): string {
+  const { spec, role } = input;
+  const colors = [spec.theme.bg, spec.theme.card, spec.theme.primary, spec.theme.accent, spec.theme.bar].join(", ");
+  const attached = [
+    `The first ${input.styleReferences} attached image(s) are STYLE REFERENCES (the look to follow).`,
+    input.hasCharacter ? "The next attached image is the account's FIXED CHARACTER: draw exactly this character (same face, hair, outfit, colors) once on the page, in a place that does not cover text." : "",
+    input.hasPicture ? "The last attached image is a PICTURE chosen for this page: use it as the page's illustration, keeping it recognizable." : ""
+  ].filter(Boolean);
+  return [
+    `You are an expert Japanese social-media art director. Draw ONE finished Instagram carousel page (page ${input.page} of ${input.total}), portrait 4:5, polished and professional, ready to post.`,
+    attached.join(" "),
+    `STYLE: follow the references' look closely: palette, heavy display type with outline/shadow treatments, surface texture, panels and frames, decoration density and composition. Palette hints (hex): ${colors}. ${input.summary ? `Design summary: ${input.summary}` : ""} ${input.guideline ? `Owner's guideline: ${input.guideline}` : ""}`.trim(),
+    "NEVER copy the references' words, hashtags, account names, faces, emoji, characters, illustrations or logos: copy only the look.",
+    ROLE_BRIEF[role],
+    "TEXT: write EXACTLY this Japanese text, character by character, with the exact kanji and kana given. Do not change, translate, shorten or add words. Every other area of the page must contain NO readable text (no lorem ipsum, no extra labels, no watermark).",
+    input.texts.map(describeText).join("\n"),
+    input.handle && spec.layout.pageCounter ? `Also show a small page counter "${input.page}/${input.total}" at the top right.` : "",
+    `SAFE AREA: keep all text at least 5% away from every edge; the text must be large and instantly readable on a phone.`,
+    input.fix && input.fix.length > 0 ? `CORRECTION: the previous attempt drew these texts wrongly. Draw them exactly: ${input.fix.map((text) => `「${text}」`).join(" ")}.` : ""
+  ]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+const READ_MODEL = "gpt-4.1-mini";
+
+export interface ReadPageTextInput {
+  apiKey?: string;
+  /** The page picture as a data URL. */
+  image: string;
+  fetchImpl?: typeof fetch;
+}
+
+/** Everything readable on a page picture, as one string (a vision model transcribes it). */
+export async function readPageText(input: ReadPageTextInput): Promise<{ text: string; usage: ModelUsage | undefined }> {
+  if (!input.apiKey) throw new Error("OpenAI API key is not configured");
+  const fetchImpl = input.fetchImpl ?? ((url, init) => fetch(url, init));
+  const response = await fetchImpl("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${input.apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: READ_MODEL,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: 'Transcribe ALL text visible in this image exactly as written, character by character (Japanese kanji, kana, digits, symbols). Do not correct, translate or complete it; if a character looks malformed, write what you actually see. Return ONLY JSON: {"lines": ["..."]} with one entry per visual line.'
+            },
+            { type: "image_url", image_url: { url: input.image, detail: "high" } }
+          ]
+        }
+      ]
+    })
+  });
+  if (!response.ok) throw new Error(`OpenAI request failed (${response.status}): ${await response.text()}`);
+  const data = (await response.json()) as ChatResponse;
+  let lines: unknown;
+  try {
+    lines = (JSON.parse(data.choices?.[0]?.message?.content ?? "{}") as { lines?: unknown }).lines;
+  } catch {
+    lines = undefined;
+  }
+  const text = Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string").join("\n") : "";
+  return { text, usage: usageOf(READ_MODEL, data) };
+}

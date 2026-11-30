@@ -4,6 +4,17 @@ import type { SlideFields, SlideImage } from "./index";
 
 export const MAX_DESIGN_TEMPLATES = 12;
 
+/**
+ * AI design mode: every page is drawn as one picture by an image model (text included, checked
+ * afterwards), instead of being laid out by the renderer. Off unless the owner turns it on.
+ */
+export const aiModeSchema = z.object({
+  enabled: z.boolean().default(false),
+  model: z.enum(["gpt-image-2", "gpt-image-1.5"]).default("gpt-image-2"),
+  quality: z.enum(["medium", "high"]).default("medium")
+});
+export type AiMode = z.infer<typeof aiModeSchema>;
+
 /** A fixed character (an uploaded image asset) drawn on the account's pages: where, how big, on which kinds of page. */
 export const characterSchema = z.object({
   assetId: z.string().nullable().default(null),
@@ -47,7 +58,9 @@ export const accountDesignSchema = z.object({
   templates: z.array(designTemplateSchema).max(MAX_DESIGN_TEMPLATES).default([]),
   activeTemplateId: z.string().nullable().default(null),
   /** The account's fixed character, drawn behind the text of every chosen page. Account-level, not part of a template. */
-  character: characterSchema.default(() => characterSchema.parse({}))
+  character: characterSchema.default(() => characterSchema.parse({})),
+  /** AI design mode: pages drawn as pictures by an image model. Account-level, not part of a template. */
+  aiMode: aiModeSchema.default(() => aiModeSchema.parse({}))
 });
 export type AccountDesign = z.infer<typeof accountDesignSchema>;
 
@@ -69,7 +82,13 @@ export function addCost(cost: PostCost, step: keyof PostCost, amount: number | n
 
 export const totalCost = (cost: PostCost): number => cost.copy + cost.images + cost.design;
 
+/** One AI-drawn page of a post: the stored picture and a hash of the copy it shows (a changed copy needs a new picture). */
+export const aiPageSchema = z.object({ page: z.number().int().min(1), key: z.string().min(1), hash: z.string().min(1) });
+export type AiPage = z.infer<typeof aiPageSchema>;
+
 export interface DeckExtras {
+  /** Pages drawn by the AI design mode; empty for posts laid out by the renderer. */
+  aiPages: AiPage[];
   images: SlideImage[];
   /** The design this post was rendered with (the account design plus its per-post variation); null before the first render. */
   design: Record<string, unknown> | null;
@@ -90,7 +109,9 @@ export function deckExtrasFrom(slidesJson: unknown): DeckExtras {
   const design = z.record(z.string(), z.unknown()).safeParse(raw.design);
   const cost = postCostSchema.safeParse(raw.costUsd);
   const structure = deckStructureSchema.safeParse(raw.structure);
+  const aiPages = z.array(aiPageSchema).safeParse(raw.aiPages);
   return {
+    aiPages: aiPages.success ? aiPages.data : [],
     images: images.success ? (images.data as SlideImage[]) : [],
     design: design.success ? design.data : null,
     designPrompt: typeof raw.designPrompt === "string" ? raw.designPrompt : "",
@@ -107,7 +128,8 @@ export function slidesJsonWith(slides: SlideFields, extras: DeckExtras): Record<
     ...(extras.design ? { design: extras.design } : {}),
     ...(extras.designPrompt ? { designPrompt: extras.designPrompt } : {}),
     ...(totalCost(extras.costUsd) > 0 ? { costUsd: extras.costUsd } : {}),
-    ...(extras.structure ? { structure: extras.structure } : {})
+    ...(extras.structure ? { structure: extras.structure } : {}),
+    ...(extras.aiPages.length > 0 ? { aiPages: extras.aiPages } : {})
   };
 }
 
@@ -117,6 +139,7 @@ export function slidesJsonWith(slides: SlideFields, extras: DeckExtras): Record<
  */
 export function parseDeckSlides(slidesJson: unknown): { structure: SlideRole[]; slides: SlideFields } | null {
   const structure = deckExtrasFrom(slidesJson).structure ?? [...DEFAULT_STRUCTURE];
-  const parsed = slideFieldsSchemaFor(structure).safeParse(slidesJson);
+  // Stored copy was already checked against the limits of its density when it was saved: accept the dense cap here.
+  const parsed = slideFieldsSchemaFor(structure, "dense").safeParse(slidesJson);
   return parsed.success ? { structure, slides: parsed.data as SlideFields } : null;
 }

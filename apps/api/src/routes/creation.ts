@@ -95,6 +95,7 @@ export async function generatePost(
       // A single-page regeneration leaves the caption alone.
       ...(previousDeck ? {} : { caption: captionWithHashtags(deck.caption, deck.hashtags), hashtags: [] }),
       slidesJson: slidesJsonWith(deck.slides, {
+        aiPages: stored.aiPages,
         images,
         design: stored.design,
         designPrompt: stored.designPrompt,
@@ -115,7 +116,7 @@ export async function generatePost(
     // Only images that are no longer used go away (a single-page run keeps the other pages' images).
     const kept = new Set(images.map((image) => image.assetId));
     await discardGeneratedImages(repo, env.IMAGE_ASSETS, stored.images.filter((image) => !kept.has(image.assetId)));
-    if (post) await renderPost(repo, createCanva(env, repo), post, { imageBucket: env.IMAGE_ASSETS });
+    if (post) await renderPost(repo, createCanva(env, repo), post, { imageBucket: env.IMAGE_ASSETS, openAiApiKey: env.OPENAI_API_KEY });
   } catch (error) {
     // renderPost already marks its own failures; this covers agent failures.
     await repo.updatePost(postId, { generationStatus: "failed", generationError: errorMessage(error) });
@@ -290,7 +291,7 @@ creationRoutes.post("/posts/:id/design/regenerate", async (c) => {
     slidesJson: slidesJsonWith(slides.slides, { ...extras, design, designPrompt: prompt, costUsd })
   });
   if (!updated) return c.json({ error: "Post not found" }, 404);
-  await runInBackground(c, renderPost(repo, createCanva(c.env, repo), updated, { imageBucket: c.env.IMAGE_ASSETS }).catch(() => undefined));
+  await runInBackground(c, renderPost(repo, createCanva(c.env, repo), updated, { imageBucket: c.env.IMAGE_ASSETS, openAiApiKey: c.env.OPENAI_API_KEY }).catch(() => undefined));
   return c.json({ item: updated, mode: repo.mode }, 202);
 });
 
@@ -303,7 +304,7 @@ creationRoutes.post("/posts/:id/render", async (c) => {
   const detail = await repo.getPost(c.req.param("id"));
   if (!detail) return c.json({ error: "Post not found" }, 404);
   try {
-    await renderPost(repo, createCanva(c.env, repo), detail.post, { reexport: parsed.data.reexport, imageBucket: c.env.IMAGE_ASSETS });
+    await renderPost(repo, createCanva(c.env, repo), detail.post, { reexport: parsed.data.reexport, imageBucket: c.env.IMAGE_ASSETS, openAiApiKey: c.env.OPENAI_API_KEY });
   } catch (error) {
     return c.json({ error: errorMessage(error) }, 502);
   }
