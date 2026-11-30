@@ -259,7 +259,7 @@ export function useAccountDesign(accountId: string) {
     /** Save the guideline and reference note only. */
     saveNotes: async () => (await run("save", () => saveAccountDesignNotes(accountId, { guideline, referenceNote }), "ガイドラインを保存しました", "保存に失敗しました")) !== null,
     /** Create a template (a copy of the live design, or a new one from the references and this form) without changing the live design. */
-    createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; structure?: readonly SlideRole[] }) =>
+    createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "faithful" | "balanced" | "bold"; structure?: readonly SlideRole[] }) =>
       (await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした")) !== null,
     /** Set or clear the account's fixed character. */
     saveCharacter: async (character: CharacterSetting) =>

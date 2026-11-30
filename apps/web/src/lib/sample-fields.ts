@@ -4,7 +4,7 @@ import { ROLE_FIELDS, type SlideRole } from "@ama/shared";
 const SAMPLE: Record<SlideRole, Record<string, string>> = {
   cover: { title: "転職で{{後悔しない}}3つの準備", sub: "3分でわかる" },
   empathy: { head: "不安だよね", body: "何から始めればいいか分からないのが、{{普通}}です。" },
-  point: { head: "自己分析", body: "得意なことや苦手なことを整理して、特に[[大切なこと]]を見つけよう。" },
+  point: { head: "自己分析", body: "まず、自分を知ろう。得意と苦手を書き出して、特に[[大切なこと]]を見つけます。" },
   pick: { label: "まとめ", head: "NG例", body: "× 了解しました！\n× なるほどです。\n× 貴社の〜" },
   cta: { head: "保存して見返そう", cta: "フォローしてね" }
 };

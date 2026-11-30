@@ -43,7 +43,7 @@ export function SlidePreview({ spec, index, handle, width, backgrounds, structur
       <iframe
         title={`preview ${index}`}
         sandbox=""
-        srcDoc={renderSlideHtml({ spec, index, fields: sampleFieldsFor(structure, spec.layout.density === "dense"), handle, backgrounds, structure, character, texture })}
+        srcDoc={renderSlideHtml({ spec, index, fields: sampleFieldsFor(structure, spec.layout.density === "dense"), title: "転職面接のマナーまとめ", handle, backgrounds, structure, character, texture })}
         style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT, border: 0, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }}
       />
     </div>

@@ -83,6 +83,8 @@ export interface LayoutInput {
   backgrounds?: Partial<Record<SlideRole, readonly string[]>>;
   /** The account's fixed character, if any. */
   character?: CharacterPlacement;
+  /** The post's title, for the title tab of content pages. */
+  title?: string;
   /** Texture image (see texture.ts) for `spec.layout.texture`; drawn over the page and card when given. */
   texture?: string;
 }
@@ -162,6 +164,7 @@ const NG_MARKS = new Set(["×", "✕", "✗"]);
 const LIST_INK = "#222222";
 const LIST_PADDING_X = 50;
 const LIST_PADDING_Y = 24;
+const LIST_SCALE = 1.3;
 
 /** The lines of a list body (every line starts with a mark, at least two lines), or null for ordinary text. */
 function listItems(value: string): string[] | null {
@@ -178,6 +181,26 @@ function listRuns(wrapped: string, type: DesignSpec["type"]): StyledRun[] {
     return [...lead, { text: mark[0], color: NG_MARKS.has(mark[1]!) ? type.boxInk : LIST_INK }, { text: line.slice(mark[0].length) }];
   });
 }
+
+/** Largest font size (up to 260px) at which `title` wraps into `area` without overflowing. */
+function hugeCoverPx(title: string, area: Box, growth: number): number {
+  const plain = stripEmphasis(title);
+  for (let px = 260; px > 110; px -= 6) {
+    if (wrappedHeight(fit(plain, area.w, px * growth), px, growth) <= area.h) return px;
+  }
+  return 110;
+}
+
+/** Poster hierarchy: the lead is this much larger than body type (capped), takes at most this share of the text area, the rest is a bit smaller. */
+/** Body type on pages that also carry a picture (bigger than the old 42-46px, which read as tiny next to the image). */
+const IMAGE_PAGE_BODY_PX = 54;
+
+const POSTER_LEAD_SCALE = 1.7;
+const POSTER_LEAD_MAX = 84;
+const POSTER_LEAD_SHARE = 0.6;
+const POSTER_REST_SCALE = 0.95;
+const POSTER_GAP = 16;
+const POSTER_EXTRA_HEIGHT = 120;
 
 const CONTENT_X = 110;
 const CONTENT_W = 860;
@@ -277,40 +300,64 @@ function content({ spec, index, fields: f, images, structure = DEFAULT_STRUCTURE
   const dense = l.density === "dense";
   /** A body whose lines all start with a mark: drawn as a rounded white list box. */
   const listBody = (b: Box, px: number, lines: readonly string[]) => {
-    els.push({ role: "decor", type: "shape", shape: "roundRect", box: b, radius: Math.max(16, l.radius - 8), fill: "#ffffff", line: { color: c.primary, width: 4 } });
+    // Type a little larger than body text, and a panel that wraps its lines instead of filling the area.
+    const listPx = px * t.bodyScale * LIST_SCALE;
+    const innerWidth = b.w - LIST_PADDING_X * 2;
+    const wrapped = fit(lines.join("\n"), innerWidth, listPx);
+    const height = Math.min(b.h, wrapped.split("\n").length * listPx * 1.45 + LIST_PADDING_Y * 2);
+    const panel = box(b.x, b.y + Math.max(0, (b.h - height) / 2), b.w, height);
+    els.push({ role: "decor", type: "shape", shape: "roundRect", box: panel, radius: Math.max(16, l.radius - 8), fill: "#ffffff", line: { color: c.primary, width: 4 } });
     const at = els.length;
-    text(
-      box(b.x + LIST_PADDING_X, b.y + LIST_PADDING_Y, b.w - LIST_PADDING_X * 2, b.h - LIST_PADDING_Y * 2),
-      lines.join("\n"),
-      px * t.bodyScale,
-      t.bodyWeight,
-      LIST_INK,
-      "left",
-      { shrink: true }
-    );
+    text(box(panel.x + LIST_PADDING_X, panel.y + LIST_PADDING_Y, innerWidth, panel.h - LIST_PADDING_Y * 2), lines.join("\n"), listPx, t.bodyWeight, LIST_INK, "left", { shrink: true, valign: "middle" });
     const placed = els[at];
     if (placed?.type === "text") els[at] = { ...placed, runs: listRuns(placed.text, t) };
   };
+  /** Poster hierarchy: the first sentence as a large statement, the rest smaller beneath it. */
+  const posterBody = (b: Box, px: number, align: Align, valign: "top" | "middle" | undefined) => {
+    const value = get("body");
+    const first = /^[^]*?。/.exec(value)?.[0];
+    const rest = first ? value.slice(first.length).trim() : "";
+    const leadPx = Math.min(px * t.bodyScale * POSTER_LEAD_SCALE, POSTER_LEAD_MAX);
+    if (!first || rest === "") {
+      // One sentence: it is the statement.
+      text(b, value, leadPx, t.headWeight, c.primary, align, { valign: valign ?? "top", shrink: true });
+      return;
+    }
+    const leadHeight = Math.min(
+      b.h * POSTER_LEAD_SHARE,
+      wrappedHeight(fit(stripEmphasis(first), b.w, leadPx * growthOf(first, t)), leadPx, growthOf(first, t)) + 10
+    );
+    text(box(b.x, b.y, b.w, leadHeight), first, leadPx, t.headWeight, c.primary, align, { valign: "top", shrink: true });
+    text(box(b.x, b.y + leadHeight + POSTER_GAP, b.w, b.h - leadHeight - POSTER_GAP), rest, px * t.bodyScale * POSTER_REST_SCALE, t.bodyWeight, c.ink, align, { valign: "top", shrink: true });
+  };
+  const poster = t.hierarchy === "poster";
   const body = (b: Box, px: number, align: Align = l.bodyAlign, valign?: "top" | "middle") =>
     listItems(get("body")) !== null
       ? listBody(b, px, listItems(get("body"))!)
       : dense
-      ? text(
-          { ...b, h: Math.min(b.h + DENSE_EXTRA_HEIGHT, DENSE_BOTTOM - b.y) },
-          sentencePerLine(get("body")),
-          px * t.bodyScale * DENSE_BODY_SCALE,
-          t.bodyWeight,
-          c.ink,
-          "left",
-          { valign: valign ?? "top", shrink: true }
-        )
-      : text(b, get("body"), px * t.bodyScale, t.bodyWeight, c.ink, align, { valign });
+        ? text(
+            { ...b, h: Math.min(b.h + DENSE_EXTRA_HEIGHT, DENSE_BOTTOM - b.y) },
+            sentencePerLine(get("body")),
+            px * t.bodyScale * DENSE_BODY_SCALE,
+            t.bodyWeight,
+            c.ink,
+            "left",
+            { valign: valign ?? "top", shrink: true }
+          )
+        : poster
+          ? posterBody({ ...b, h: Math.min(b.h + POSTER_EXTRA_HEIGHT, DENSE_BOTTOM - b.y) }, px, align === "center" ? "left" : align, valign)
+          : text(b, get("body"), px * t.bodyScale, t.bodyWeight, c.ink, align, { valign });
   switch (roleOf(structure, index) ?? "point") {
     case "cover": {
       if (image) {
         picture(box(CONTENT_X, 110, CONTENT_W, 500));
         text(box(CONTENT_X, 640, CONTENT_W, 280), get("title"), 100 * t.headScale, t.headWeight, c.primary, l.headAlign, { depth: true });
         pill(box(140, 960, 800, 120), get("sub"), 56 * t.bodyScale, t.bodyWeight);
+      } else if (l.hugeCover) {
+        // Poster cover: the title is as large as the panel allows.
+        const area = box(CONTENT_X, 170, CONTENT_W, 650);
+        text(area, get("title"), hugeCoverPx(get("title"), area, growthOf(get("title"), t)), t.headWeight, c.primary, l.headAlign, { depth: true });
+        pill(box(140, 870, 800, 130), get("sub"), 56 * t.bodyScale, t.bodyWeight);
       } else {
         text(box(CONTENT_X, 300, CONTENT_W, 430), get("title"), 118 * t.headScale, t.headWeight, c.primary, l.headAlign, { depth: true });
         pill(box(140, 780, 800, 140), get("sub"), 56 * t.bodyScale, t.bodyWeight);
@@ -336,8 +383,8 @@ function content({ spec, index, fields: f, images, structure = DEFAULT_STRUCTURE
       };
       if (image) {
         panel(box(CONTENT_X, 130, CONTENT_W, 200), 96);
-        picture(box(CONTENT_X, 360, CONTENT_W, 340));
-        body(box(CONTENT_X, 730, CONTENT_W, 380), 44);
+        picture(box(CONTENT_X, 350, CONTENT_W, 290));
+        body(box(CONTENT_X, 670, CONTENT_W, 450), IMAGE_PAGE_BODY_PX);
       } else {
         panel(box(CONTENT_X, 250, CONTENT_W, 240), 110);
         body(box(CONTENT_X, 540, CONTENT_W, 420), 44);
@@ -348,8 +395,8 @@ function content({ spec, index, fields: f, images, structure = DEFAULT_STRUCTURE
       if (image) {
         pill(box(250, 130, 580, 120), get("label"), 70, 800);
         head(box(CONTENT_X, 270, CONTENT_W, 160), get("head"), 100, c.primary, l.headAlign);
-        picture(box(CONTENT_X, 450, CONTENT_W, 300));
-        body(box(CONTENT_X, 780, CONTENT_W, 330), 44);
+        picture(box(CONTENT_X, 450, CONTENT_W, 260));
+        body(box(CONTENT_X, 735, CONTENT_W, 390), IMAGE_PAGE_BODY_PX);
       } else {
         pill(box(250, 160, 580, 130), get("label"), 70, 800);
         head(box(CONTENT_X, 330, CONTENT_W, 220), get("head"), 110, c.primary, l.headAlign);
@@ -375,8 +422,8 @@ function content({ spec, index, fields: f, images, structure = DEFAULT_STRUCTURE
         els.push({ type: "shape", shape: "rect", box: box(350, 150, 10, 820), fill: c.accent });
         head(box(385, 140, 585, 230), get("head"), 96, c.primary, "left");
         if (image) {
-          body(box(385, 400, 585, 330), 44, "left", "top");
-          picture(box(385, 760, 585, 360));
+          body(box(385, 390, 585, 380), IMAGE_PAGE_BODY_PX - 6, "left", "top");
+          picture(box(385, 790, 585, 330));
         } else {
           body(box(385, 410, 585, 600), 44, "left", "top");
         }
@@ -385,16 +432,22 @@ function content({ spec, index, fields: f, images, structure = DEFAULT_STRUCTURE
         num(box(140, 120, 200, 270), 190, c.onAccent, l.numberAlign);
         head(box(360, 130, 580, 250), get("head"), 100, c.onAccent, "left");
         if (image) {
-          body(box(CONTENT_X, 440, CONTENT_W, 300), 46, l.bodyAlign, "top");
-          picture(box(CONTENT_X, 770, CONTENT_W, 350));
+          body(box(CONTENT_X, 430, CONTENT_W, 360), IMAGE_PAGE_BODY_PX, l.bodyAlign, "top");
+          picture(box(CONTENT_X, 810, CONTENT_W, 310));
         } else {
           body(box(CONTENT_X, 450, CONTENT_W, 560), 46, l.bodyAlign, "top");
         }
       } else if (image) {
-        num(box(CONTENT_X, 100, CONTENT_W, 230), 190, c.primary, l.numberAlign);
-        text(box(CONTENT_X, 345, CONTENT_W, 150), get("head"), 96 * t.headScale, t.headWeight, c.onAccent, "center", { underline: t.underlineHeads, fill: c.accent, radius: 75, wrap: false });
-        body(box(CONTENT_X, 520, CONTENT_W, 230), 42);
-        picture(box(CONTENT_X, 770, CONTENT_W, 350));
+        // Compact number and heading so the body keeps a readable size next to the picture.
+        num(box(CONTENT_X, 80, CONTENT_W, 190), 150, c.primary, l.numberAlign);
+        text(box(CONTENT_X, 280, CONTENT_W, 130), get("head"), 90 * t.headScale, t.headWeight, c.onAccent, "center", { underline: t.underlineHeads, fill: c.accent, radius: 65, wrap: false, depth: true });
+        body(box(CONTENT_X, 430, CONTENT_W, 340), IMAGE_PAGE_BODY_PX);
+        picture(box(CONTENT_X, 800, CONTENT_W, 320));
+      } else if (poster) {
+        // Compact top (smaller number and heading) so the statement and its support get the panel.
+        num(box(CONTENT_X, 90, CONTENT_W, 200), 170, c.primary, l.numberAlign);
+        text(box(CONTENT_X, 300, CONTENT_W, 150), get("head"), 96 * t.headScale, t.headWeight, c.onAccent, "center", { underline: t.underlineHeads, fill: c.accent, radius: 75, wrap: false });
+        body(box(CONTENT_X, 490, CONTENT_W, 520), 46);
       } else if (dense) {
         // Compact top (smaller number and heading) so the body gets most of the panel.
         num(box(CONTENT_X, 90, CONTENT_W, 200), 170, c.primary, l.numberAlign);
@@ -408,6 +461,47 @@ function content({ spec, index, fields: f, images, structure = DEFAULT_STRUCTURE
     }
   }
   return els;
+}
+
+/** `a` mixed with `b` by `share` (0-1) in sRGB. */
+function mixColors(a: string, b: string, share: number): string {
+  const channels = (color: string) => {
+    const digits = color.replace("#", "");
+    const full = digits.length === 3 ? [...digits].map((d) => d + d).join("") : digits;
+    return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+  };
+  const [x, y] = [channels(a), channels(b)];
+  return `#${x.map((v, i) => Math.round(v * (1 - share) + y[i]! * share).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Point pages: the point number, huge and barely visible, behind the content. */
+function ghostNumber(input: LayoutInput, role: SlideRole | null): LayoutEl[] {
+  const { spec, fields, index } = input;
+  const number = fields[`s${index}_num`];
+  if (!spec.layout.ghostNumber || role !== "point" || !number) return [];
+  const surface = spec.layout.frame === "none" ? spec.theme.bg : spec.theme.card;
+  return [
+    { role: "decor", type: "text", box: box(300, 150, 700, 900), text: number, px: 700, weight: 900, color: mixColors(surface, spec.theme.primary, 0.13), align: "right" }
+  ];
+}
+
+/** Small parts in the corners: cover tag and swipe cue, and the title tab of content pages. */
+function cornerParts(input: LayoutInput, structure: readonly SlideRole[]): LayoutEl[] {
+  const { spec, handle, title } = input;
+  const role = roleOf(structure, input.index);
+  const c = spec.theme;
+  const parts: LayoutEl[] = [];
+  if (role === "cover" && spec.layout.coverTag && handle) {
+    parts.push({ role: "decor", type: "text", box: box(90, 70, 520, 84), text: handle, px: 40, weight: 800, color: c.onAccent, align: "center", fill: c.accent, radius: 42 });
+  }
+  if (role === "cover" && spec.layout.swipeCue) {
+    parts.push({ role: "decor", type: "text", box: box(640, 1090, 340, 80), text: "スワイプ ▶", px: 46, weight: 800, color: c.ink, align: "right" });
+  }
+  if (role !== "cover" && spec.layout.titleTab && title) {
+    const label = Array.from(title).slice(0, 16).join("");
+    parts.push({ role: "decor", type: "text", box: box(40, 56, 600, 84), text: label, px: 34, weight: 800, color: c.onBar, align: "left", fill: c.bar, radius: 0 });
+  }
+  return parts;
 }
 
 /** "2/6" at the top right of content pages (the cover has none). */
@@ -429,9 +523,11 @@ export function layoutSlide(raw: LayoutInput): LayoutEl[] {
     ...(input.texture && !artwork && input.spec.layout.texture !== "none"
       ? [{ role: "texture" as const, type: "image" as const, box: box(0, 0, SLIDE_WIDTH, SLIDE_HEIGHT), src: input.texture, fit: "cover" as const }]
       : []),
+    ...ghostNumber(input, roleOf(structure, input.index)),
     ...characterEl(input.character, roleOf(structure, input.index)),
     ...content(input),
     ...pageCounter(input, structure),
+    ...cornerParts(input, structure),
     ...bar(input.spec, input.index, input.handle, structure.length)
   ];
 }

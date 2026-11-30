@@ -11,6 +11,12 @@ import type { useAccountDesign } from "./use-account-design";
 
 type DesignState = ReturnType<typeof useAccountDesign>;
 
+const CREATIVITY_OPTIONS = [
+  { value: "faithful", label: "参考に忠実", hint: "参考画像に写っているものだけを再現します" },
+  { value: "balanced", label: "バランス", hint: "参考に沿いつつ、効果的な所だけ演出を足します" },
+  { value: "bold", label: "大胆", hint: "参考の雰囲気を保ちながら、質感・立体文字・吹き出しなどを積極的に使って個性を出します" }
+] as const;
+
 const newRows = (roles: readonly BoardRow["role"][]): BoardRow[] => roles.map((role) => ({ id: crypto.randomUUID(), role }));
 
 interface TemplateCreateModalProps {
@@ -28,6 +34,7 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
   const hasDesign = design?.hasDesign ?? false;
   const [name, setName] = useState("");
   const [source, setSource] = useState<"current" | "generate">("generate");
+  const [creativity, setCreativity] = useState<"faithful" | "balanced" | "bold">("balanced");
   const [rows, setRows] = useState<BoardRow[]>(() => newRows(design?.structure ?? []));
 
   const roles = rows.map((row) => row.role);
@@ -55,7 +62,7 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
     const created = await state.createTemplate({
       name: name.trim(),
       source,
-      ...(source === "generate" ? { guideline: state.guideline, referenceNote: state.referenceNote, structure: roles } : {})
+      ...(source === "generate" ? { guideline: state.guideline, referenceNote: state.referenceNote, creativity, structure: roles } : {})
     });
     if (created) onClose();
   };
@@ -93,6 +100,15 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
 
         {source === "generate" ? (
           <>
+            <div className="stack gap-4">
+              <h3 className="pane-title">クリエイティブ度</h3>
+              <div className="row gap-8" style={{ flexWrap: "wrap" }}>
+                {CREATIVITY_OPTIONS.map(({ value, label, hint }) => (
+                  <button key={value} type="button" className={`chip-btn${creativity === value ? " active" : ""}`} title={hint} onClick={() => setCreativity(value)}>{label}</button>
+                ))}
+              </div>
+              <p className="muted small" style={{ margin: 0 }}>{CREATIVITY_OPTIONS.find((option) => option.value === creativity)?.hint}</p>
+            </div>
             <div className="stack gap-8">
               <h3 className="pane-title">デザインのガイドライン</h3>
               <textarea className="textarea" rows={4} placeholder="例: 清潔感のある青系。見出しは太く大きく。キーワードは大きくオレンジ+下線。情報量は多めに" value={state.guideline} onChange={(e) => state.setGuideline(e.target.value)} />

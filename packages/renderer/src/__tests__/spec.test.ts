@@ -127,3 +127,20 @@ describe("per-role design", () => {
     expect(designSpecSchema.parse({}).roles).toEqual({});
   });
 });
+
+describe("role patches only say what differs", () => {
+  it("do not pull in defaults that override the base design when parsed again", async () => {
+    const { designSpecSchema } = await import("../spec");
+    const parsed = designSpecSchema.parse({
+      type: { depth: "layered" },
+      layout: { texture: "linen", bubble: true },
+      roles: { cover: { layout: { frame: "none" }, type: { headWeight: 700 } } }
+    });
+    expect(parsed.roles.cover).toEqual({ layout: { frame: "none" }, type: { headWeight: 700 } });
+    const { specForRole } = await import("../spec");
+    const cover = specForRole(parsed, "cover");
+    expect(cover.type.depth).toBe("layered");
+    expect(cover.layout.texture).toBe("linen");
+    expect(cover.layout.bubble).toBe(true);
+  });
+});

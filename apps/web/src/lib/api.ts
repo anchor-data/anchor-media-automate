@@ -274,7 +274,7 @@ export type DesignTemplateView = {
 };
 
 /** Create a template without changing the live design: a copy of it, or a new one derived from the saved references. */
-export async function createDesignTemplate(accountId: string, body: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; structure?: SlideRole[] }) {
+export async function createDesignTemplate(accountId: string, body: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "faithful" | "balanced" | "bold"; structure?: SlideRole[] }) {
   return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates`, { method: "POST", body: JSON.stringify(body) });
 }
 

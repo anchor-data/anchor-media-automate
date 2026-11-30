@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { chatCostUsd } from "@ama/integrations";
 import {
+  CREATIVITY_LEVELS,
   DEFAULT_DESIGN_SPEC,
   ensureReadable,
   specForRole,
@@ -373,6 +374,8 @@ accountRoutes.post("/accounts/:id/design/templates", async (c) => {
       source: z.enum(["current", "generate"]),
       guideline: z.string().max(4000).optional(),
       referenceNote: z.string().max(500).optional(),
+      /** How far the generated design may depart from the references. */
+      creativity: z.enum(CREATIVITY_LEVELS).optional(),
       /** The template's own page structure (default: the live one). The live design is not changed. */
       structure: deckStructureSchema.optional()
     })
@@ -400,7 +403,8 @@ accountRoutes.post("/accounts/:id/design/templates", async (c) => {
         palettes: references.map((reference) => reference.palette ?? ""),
         structure,
         guideline,
-        referenceNote: parsed.data.referenceNote ?? current.referenceNote
+        referenceNote: parsed.data.referenceNote ?? current.referenceNote,
+        creativity: parsed.data.creativity
       });
       next = {
         ...addTemplate(current, { name: parsed.data.name, spec: result.spec, summary: result.summary, structure }, crypto.randomUUID(), now),

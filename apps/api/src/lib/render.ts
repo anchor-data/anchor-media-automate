@@ -76,7 +76,7 @@ export async function renderPost(
       // Artwork is optional: an account without any renders exactly as before.
       const backgrounds = options.imageBucket ? await loadBackgroundImages(options.imageBucket, account.id).catch(() => ({})) : {};
       const character = (await loadCharacter(repo, options.imageBucket, account.design).catch(() => null)) ?? undefined;
-      const pptx = await renderDeckPptx({ spec: design, fields: slides.slides, handle: account.instagramHandle, images, structure: slides.structure, backgrounds, character });
+      const pptx = await renderDeckPptx({ spec: design, fields: slides.slides, handle: account.instagramHandle, images, structure: slides.structure, backgrounds, character, title: post.title });
       ({ designId } = await canva.importFile({ title: post.title, bytes: pptx, mimeType: PPTX_MIME }));
     }
 

@@ -45,6 +45,8 @@ const typeSchema = z.object({
   /** `[[word]]` boxed highlight: the box color and the (large) text color on it. */
   boxFill: hex.default("#ffffff"),
   boxInk: hex.default("#c0392b"),
+  /** Body copy hierarchy: "standard" is one block of text; "poster" sets the first sentence large as a statement with the rest smaller beneath it. */
+  hierarchy: z.enum(["standard", "poster"]).default("standard"),
   /** Depth of headings, titles and numbers: flat, a hard drop shadow, a thick outline, or a stacked extrusion. */
   depth: z.enum(["none", "shadow", "outline", "extrude", "layered"]).default("none"),
   /** Shadow / extrusion color. */
@@ -67,6 +69,16 @@ const layoutSchema = z.object({
   decor: z.enum(["blobs", "dots", "stripes", "none"]).default("blobs"),
   /** Arrangement of the content pages: classic (stacked), split (number column + text column), banner (heading band on top). */
   structure: z.enum(["classic", "split", "banner"]).default("classic"),
+  /** The cover title is set as large as the page allows (a few big lines filling the panel), like poster-style covers. */
+  hugeCover: z.boolean().default(false),
+  /** Point pages: a huge, faint copy of the point number behind the content. */
+  ghostNumber: z.boolean().default(false),
+  /** Cover: a "スワイプ ▶" cue at the bottom right. */
+  swipeCue: z.boolean().default(false),
+  /** Cover: the account handle as a tag pill at the top left. */
+  coverTag: z.boolean().default(false),
+  /** Content pages: a tab with the post title at the top left. */
+  titleTab: z.boolean().default(false),
   /** Empathy pages show their heading as a thought bubble (white, rounded, with a tail) instead of a colored bar. */
   bubble: z.boolean().default(false),
   /** Content pages show "2/6" at the top right. */
@@ -90,10 +102,25 @@ const layoutSchema = z.object({
  * different from the content pages (darker panel, other decoration). Only these fields may differ;
  * the accent stays shared so each post's accent variation still applies to every page.
  */
+/**
+ * A section's fields without their defaults, all optional. A role patch only says what differs: a
+ * default inside it would be filled in whenever the patch is parsed again, silently overriding the
+ * base design (a texture, depth or bubble set on the base would be switched off on that page).
+ */
+function patchOf<T extends z.ZodRawShape>(shape: T, keys: ReadonlyArray<keyof T>) {
+  const bare = Object.fromEntries(
+    keys.map((key) => {
+      const field = shape[key] as z.ZodType;
+      return [key, field instanceof z.ZodDefault ? field.removeDefault() : field];
+    })
+  );
+  return z.object(bare).partial();
+}
+
 const rolePatchSchema = z.object({
-  theme: themeSchema.pick({ bg: true, card: true, ink: true, primary: true, bar: true, onBar: true }).partial(),
-  type: typeSchema.pick({ boxFill: true, boxInk: true, depth: true, depthColor: true, depthAccent: true, headWeight: true, bodyWeight: true, headScale: true, bodyScale: true, numScale: true, underlineHeads: true }).partial(),
-  layout: layoutSchema.pick({ bubble: true, pageCounter: true, texture: true, numberAlign: true, headAlign: true, bodyAlign: true, frame: true, radius: true, decor: true, structure: true }).partial()
+  theme: patchOf(themeSchema.shape, ["bg", "card", "ink", "primary", "bar", "onBar"]),
+  type: patchOf(typeSchema.shape, ["hierarchy", "boxFill", "boxInk", "depth", "depthColor", "depthAccent", "headWeight", "bodyWeight", "headScale", "bodyScale", "numScale", "underlineHeads"]),
+  layout: patchOf(layoutSchema.shape, ["hugeCover", "ghostNumber", "swipeCue", "coverTag", "titleTab", "bubble", "pageCounter", "texture", "numberAlign", "headAlign", "bodyAlign", "frame", "radius", "decor", "structure"])
 }).partial();
 export type RolePatch = z.infer<typeof rolePatchSchema>;
 
@@ -195,6 +222,17 @@ function emphasisOn(color: string, surface: string, alternatives: readonly strin
 }
 
 /**
+ * The shadow/outline colors of a depth effect, made visible: the shadow must stand out from the
+ * panel it sits on and from the text itself, or the effect vanishes (dark green shadow on a green card).
+ */
+function visibleDepth(type: DesignSpec["type"], surface: string, text: string, alternatives: readonly string[]): Pick<DesignSpec["type"], "depthColor" | "depthAccent"> {
+  const stands = (color: string, against: string, ratio: number) => contrastRatio(color, against) >= ratio;
+  const shadow = [type.depthColor, "#14181f", "#ffffff"].find((c) => stands(c, surface, 2) && stands(c, text, 1.5)) ?? "#14181f";
+  const outline = [type.depthAccent, ...alternatives, "#e8590c", "#ffd43b"].find((c) => stands(c, surface, 1.8) && stands(c, shadow, 1.4) && stands(c, text, 1.4));
+  return { depthColor: shadow, depthAccent: outline ?? type.depthAccent };
+}
+
+/**
  * Guardrail: swap any text color that would be hard to read on its surface. Text sits on the card
  * panel, or straight on the page background when the design has no frame (checking the worse of the
  * two instead flipped good light-on-dark text to dark, because the page background is light).
@@ -214,7 +252,8 @@ export function ensureReadable(spec: DesignSpec): DesignSpec {
     type: {
       ...spec.type,
       emphasisColor: emphasisOn(spec.type.emphasisColor, surface, [t.accent, ...t.accentAlternates]),
-      boxInk: readableOn(spec.type.boxInk, spec.type.boxFill, MIN_LARGE_TEXT_CONTRAST)
+      boxInk: readableOn(spec.type.boxInk, spec.type.boxFill, MIN_LARGE_TEXT_CONTRAST),
+      ...(spec.type.depth === "none" ? {} : visibleDepth(spec.type, surface, readableOn(t.primary, surface, MIN_LARGE_TEXT_CONTRAST), [t.accent, ...t.accentAlternates]))
     }
   };
 }

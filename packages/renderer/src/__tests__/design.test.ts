@@ -139,3 +139,22 @@ describe("requestDesignFromReferences", () => {
     ).rejects.toThrow(/429/);
   });
 });
+
+describe("creativity level in the reference prompt", () => {
+  it("defaults to balanced and states each level's directive", async () => {
+    const { buildReferencePrompt } = await import("../design");
+    expect(buildReferencePrompt({})).toContain("BALANCED");
+    expect(buildReferencePrompt({ creativity: "faithful" })).toContain("do not add effects");
+    const bold = buildReferencePrompt({ creativity: "bold" });
+    expect(bold).toContain("BOLD");
+    expect(bold).toContain("layered");
+    expect(bold).toContain("readable on a phone");
+  });
+});
+
+it("warns the bold level off the dense layout and toward big type", async () => {
+  const { buildReferencePrompt } = await import("../design");
+  const bold = buildReferencePrompt({ creativity: "bold" });
+  expect(bold).toContain("never pick it just to look busy");
+  expect(bold).toContain("ghost number");
+});

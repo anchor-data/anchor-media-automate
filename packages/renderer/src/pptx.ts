@@ -32,6 +32,8 @@ export interface DeckPptxInput {
   backgrounds?: LayoutInput["backgrounds"];
   /** The account's fixed character (image data URL). */
   character?: LayoutInput["character"];
+  /** The post title, for the title tab. */
+  title?: string;
 }
 
 type Slide = ReturnType<PptxGenJS["addSlide"]>;
@@ -111,13 +113,13 @@ function draw(pptx: PptxGenJS, slide: Slide, spec: DesignSpec, el: LayoutEl): vo
  * All 8 slides as a PPTX whose elements (text boxes, rounded shapes, circles, images) stay separate,
  * so the file imports into Canva as a design a human can edit element by element.
  */
-export async function renderDeckPptx({ spec, fields, handle, images, structure = DEFAULT_STRUCTURE, backgrounds, character }: DeckPptxInput): Promise<Uint8Array> {
+export async function renderDeckPptx({ spec, fields, handle, images, structure = DEFAULT_STRUCTURE, backgrounds, character, title }: DeckPptxInput): Promise<Uint8Array> {
   const pptx = new PptxGenJS();
   pptx.defineLayout({ name: "IG_4_5", width: pxToInches(SLIDE_WIDTH), height: pxToInches(SLIDE_HEIGHT) });
   pptx.layout = "IG_4_5";
   for (let index = 1; index <= structure.length; index++) {
     const slide = pptx.addSlide();
-    const base = withRoleSpec({ spec, index, fields, handle, images, structure, backgrounds, character });
+    const base = withRoleSpec({ spec, index, fields, handle, images, structure, backgrounds, character, title });
     const texture = await textureDataUrl(base.spec.layout.texture, base.spec.theme.bg);
     const page = texture ? { ...base, texture } : base;
     slide.background = { color: hex(page.spec.theme.bg) };

@@ -90,3 +90,96 @@ describe("thought bubble with a long sentence", () => {
     expect(head.text.split("\n").length * head.px * 1.25).toBeLessThanOrEqual(head.box.h);
   });
 });
+
+describe("huge cover title", () => {
+  const title = (hugeCover: boolean) =>
+    texts(layoutSlide({ spec: withLayout({ hugeCover }), index: 1, fields: { s1_title: "人事が大嫌いな言葉遣い", s1_sub: "x" }, handle: "@a" })).find((el) => el.text.replace(/\n/g, "").includes("人事"))!;
+
+  it("sets the title much larger than the standard cover and keeps it inside its area", () => {
+    const big = title(true);
+    expect(big.px).toBeGreaterThan(title(false).px * 1.2);
+    expect(big.text.split("\n").length * big.px * 1.25).toBeLessThanOrEqual(big.box.h);
+  });
+});
+
+describe("depth stays visible", () => {
+  it("replaces a shadow that blends into the card", async () => {
+    const { ensureReadable } = await import("../spec");
+    const spec = ensureReadable({
+      ...DEFAULT_DESIGN_SPEC,
+      theme: { ...DEFAULT_DESIGN_SPEC.theme, card: "#4b7a72", primary: "#ffffff" },
+      type: { ...DEFAULT_DESIGN_SPEC.type, depth: "layered", depthColor: "#3e5654", depthAccent: "#4b7a72" }
+    });
+    const { contrastRatio } = await import("../spec");
+    expect(contrastRatio(spec.type.depthColor, "#4b7a72")).toBeGreaterThanOrEqual(2);
+    expect(contrastRatio(spec.type.depthAccent, "#4b7a72")).toBeGreaterThanOrEqual(1.8);
+  });
+});
+
+describe("poster hierarchy", () => {
+  const poster = { ...DEFAULT_DESIGN_SPEC, type: { ...DEFAULT_DESIGN_SPEC.type, hierarchy: "poster" as const } };
+  const bodyEls = (spec: typeof poster | typeof DEFAULT_DESIGN_SPEC, body: string) =>
+    texts(layoutSlide({ spec, index: 3, fields: { s3_num: "1", s3_head: "自己分析", s3_body: body }, handle: "@a" })).filter((el) => el.box.y > 450 && el.box.y < 1150 && !el.fill && el.text !== "@a");
+
+  it("sets the first sentence large in the heading color and the rest smaller beneath it", () => {
+    const [lead, rest] = bodyEls(poster, "まず、自分を知ろう。得意と苦手を書き出して、価値観を絞ります。");
+    expect(lead!.text.replace(/\n/g, "")).toBe("まず、自分を知ろう。");
+    expect(lead!.color).toBe(poster.theme.primary);
+    expect(rest!.text.replace(/\n/g, "")).toContain("得意と苦手");
+    expect(lead!.px).toBeGreaterThan(rest!.px * 1.3);
+    expect(rest!.box.y).toBeGreaterThan(lead!.box.y + lead!.box.h - 1);
+    expect(lead!.align).toBe("left");
+  });
+
+  it("treats a one-sentence body as the statement alone", () => {
+    const els = bodyEls(poster, "迷ったら、まず軸を決めよう。");
+    expect(els).toHaveLength(1);
+    expect(els[0]!.px).toBeGreaterThan(50);
+  });
+
+  it("keeps both parts inside their boxes", () => {
+    for (const el of bodyEls(poster, "最初の一文はとても長くなってしまうかもしれません、それでも収まるはずです。" + "補足の文章がたくさん続きます。".repeat(4))) {
+      expect(el.text.split("\n").length * el.px * 1.25).toBeLessThanOrEqual(el.box.h + 1);
+    }
+  });
+
+  it("stays out of the way of lists and of the standard hierarchy", () => {
+    expect(bodyEls(DEFAULT_DESIGN_SPEC, "まず、自分を知ろう。得意と苦手を書き出す。")).toHaveLength(1);
+    expect(texts(layoutSlide({ spec: poster, index: 3, fields: { s3_num: "1", s3_head: "h", s3_body: "× a\n× b" }, handle: "@a" })).some((el) => el.runs?.some((run) => run.text.startsWith("×")))).toBe(true);
+  });
+});
+
+describe("creative corner parts", () => {
+  const fields = { s1_title: "t", s1_sub: "s", s3_num: "2", s3_head: "h", s3_body: "b" };
+  const els = (patch: Record<string, unknown>, index: number) =>
+    layoutSlide({ spec: withLayout(patch), index, fields, handle: "@wakaru", title: "転職面接のマナーまとめ", structure: undefined });
+  const on = { ghostNumber: true, swipeCue: true, coverTag: true, titleTab: true };
+
+  it("ghost number: a huge faint copy of the point number behind the content, point pages only", () => {
+    const ghost = texts(els(on, 3)).find((el) => el.px === 700)!;
+    expect(ghost.text).toBe("2");
+    expect(ghost.color).not.toBe(DEFAULT_DESIGN_SPEC.theme.primary); // mixed toward the card, barely visible
+    const all = els(on, 3);
+    expect(all.findIndex((el) => el === ghost)).toBeLessThan(all.findIndex((el) => el.type === "text" && el.text === "h"));
+    expect(texts(els(on, 1)).some((el) => el.px === 700)).toBe(false);
+    expect(texts(els({}, 3)).some((el) => el.px === 700)).toBe(false);
+  });
+
+  it("cover tag and swipe cue appear on the cover only", () => {
+    const cover = texts(els(on, 1)).map((el) => el.text);
+    expect(cover).toContain("@wakaru");
+    expect(cover.filter((text) => text !== "@wakaru")).toContain("スワイプ ▶");
+    const content = texts(els(on, 3)).map((el) => el.text);
+    expect(content).not.toContain("スワイプ ▶");
+  });
+
+  it("title tab: the post title (cut to 16 characters) on content pages, not on the cover", () => {
+    expect(texts(els(on, 3)).find((el) => el.fill === DEFAULT_DESIGN_SPEC.theme.bar && el.px === 34)!.text).toBe("転職面接のマナーまとめ");
+    expect(texts(els(on, 1)).some((el) => el.px === 34)).toBe(false);
+    expect(texts(layoutSlide({ spec: withLayout(on), index: 3, fields, handle: "@a", title: "あ".repeat(30) })).find((el) => el.px === 34)!.text).toHaveLength(16);
+  });
+
+  it("all off by default", () => {
+    expect(texts(els({}, 3)).some((el) => el.px === 34 || el.px === 700)).toBe(false);
+  });
+});

@@ -127,6 +127,19 @@ export function validateDeck(raw: unknown, context: DeckContext): DeckValidation
     if (usedSlots.has(prompt.slot)) errors.push(`Image slot used twice: ${prompt.slot}`);
     usedSlots.add(prompt.slot);
   }
+  // Pages carry a picture: when registered assets or AI illustrations are available, at least half
+  // of the content pages (everything but the cover and the closing page) must have one.
+  if ((context.imageAssets?.length ?? 0) > 0 || context.imageGeneration) {
+    const structure = context.structure ?? DEFAULT_STRUCTURE;
+    const slots = new Set(imageSlotsFor(structure).filter((_, index) => structure[index] !== "cover" && structure[index] !== "cta"));
+    const needed = Math.ceil(slots.size / 2);
+    const have = [...usedSlots].filter((slot) => slots.has(slot)).length;
+    if (have < needed) {
+      errors.push(
+        `Too few pictures: put an uploaded image (images) or a generated illustration (imagePrompts) on at least ${needed} of the content pages (${[...slots].join(", ")}); ${have} so far`
+      );
+    }
+  }
   for (const rule of findNgPhraseViolations(deck, context.guideline.ngRules)) {
     errors.push(`Deck contains an NG phrase: ${rule}`);
   }
@@ -347,14 +360,15 @@ ${describeStructure(structure, density)}
 - Never exceed these limits (count characters, not bytes; {{ }} markers do not count):
 ${describeSlideLimits(structure, density)}
 ${density === "dense" ? "- This account uses an information-dense layout: fill every field close to its limit with concrete facts, numbers, examples and short sentences (one idea per sentence, ended with 。), not generalities.\n" : ""}- Emphasis: wrap the one or two words that carry the message in {{ }} (e.g. "面接で{{絶対に}}言ってはいけない{{NGワード}}"). They are drawn larger, colored and underlined, so emphasize only key words (at most 2 per field, never a whole sentence), mainly in cover titles, heads and bodies. Never use {{ }} for anything else.
+- Body structure: begin every body with ONE short, punchy statement sentence (it may be set large as the page's main claim), then 1-2 supporting sentences. Use 。 to end sentences.
 - Blocks: (a) at most ONE [[word]] per deck page is allowed for the single strongest claim (e.g. "特に[[言葉遣い]]"): it is drawn as big colored text on a white box, so keep it to a short word. (b) A body may be a list of 2-4 short lines (each under 14 characters) that all start with "× " (things not to do), "✓ " or "・"; it is drawn as a boxed list. Use a list for NG examples or checklists, and separate lines with a line break. Do not mix list lines and normal sentences in one body.
 
 Required workflow:
 1) get_idea, get_guideline, list_references, list_image_assets (and get_job for job_pick).
-2) Call submit_deck. Decide per post whether an uploaded image helps. Place one in submit_deck.images ({slot: "${slots[0]}".."${slots[slots.length - 1]}", assetId}) only when this idea's slide would be clearer or more on-brand with it, following the image description (e.g. a mascot that "explains" suits explanation slides, a logo suits the first or last page). Skip images that add nothing for this idea and pass [] when none are needed. Use each slot at most once; the same asset may appear on several slides. Never invent asset ids.${
+2) Call submit_deck. Pages carry pictures: put a picture on every content page where it helps the message, and on at least half of them (the validator rejects fewer). USE THE REGISTERED ASSETS GENEROUSLY: whenever an uploaded asset fits a slide (a mascot or person that "explains" or reacts suits explanation, empathy and tip pages; a logo suits the first or last page), place it in submit_deck.images ({slot: "${slots[0]}".."${slots[slots.length - 1]}", assetId}) following the asset's description. Use each slot at most once; the same asset may appear on several slides; vary which asset you use when several fit. Never invent asset ids.${
         imageGeneration
           ? `
-   AI illustrations are available: the account has fixed image rules (subject, style, palette, background), applied automatically. For slides where a custom illustration helps (typically the explanation pages, at most 5), add submit_deck.imagePrompts entries {slot: "${slots[1] ?? slots[0]}".."${slots[slots.length - 1]}", scene}. Write ONLY what changes for that slide, in English: the subject's action or arrangement, setting, mood, lighting, composition (e.g. \"a person stands in a dark kitchen at night peeking into an open refrigerator, soft blue-white glow\" or \"overhead desk with a notebook and coffee, warm morning light\"). Do not repeat the fixed rules (who/what the subject looks like, art style, colors), and never ask for text in the image. Each scene must match that slide's message. Use a slot for either an uploaded image or a generated one, not both. Pass [] when illustrations add nothing.`
+   For every content page that has NO fitting uploaded asset, generate an illustration for THAT slide: add submit_deck.imagePrompts entries {slot: "${slots[1] ?? slots[0]}".."${slots[slots.length - 1]}", scene} (at most 6 per deck, skip the closing page unless it needs one). The account has fixed image rules (subject, style, palette, background), applied automatically. Write ONLY what changes for that slide, in English: the subject's action or arrangement, setting, mood, lighting, composition (e.g. \"a person stands in a dark kitchen at night peeking into an open refrigerator, soft blue-white glow\" or \"overhead desk with a notebook and coffee, warm morning light\"). The scene must visualise that slide's own message (its heading and body), not a generic stock picture. Do not repeat the fixed rules (who/what the subject looks like, art style, colors), and never ask for text in the image. Use a slot for either an uploaded image or a generated one, not both.`
           : ""
       }
 3) If submit_deck returns ok:false, fix exactly the listed errors and call it again.
