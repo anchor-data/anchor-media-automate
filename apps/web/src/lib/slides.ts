@@ -49,8 +49,12 @@ export function slideDefs(structure: readonly SlideRole[] = DEFAULT_STRUCTURE): 
 /** The default 8-page deck. */
 export const SLIDES: readonly SlideDef[] = slideDefs();
 
+/**
+ * Hard limit of a field in the editor: the dense limit, since an account may use the dense layout.
+ * (Standard accounts are asked for less when copy is generated; the layout shrinks type to fit.)
+ */
 export function limitOf(key: SlideFieldKey, structure: readonly SlideRole[] = DEFAULT_STRUCTURE): number {
-  return fieldKeys(structure).find((f) => f.key === key)?.max ?? 0;
+  return fieldKeys(structure, "dense").find((f) => f.key === key)?.max ?? 0;
 }
 
 /** Headline shown on a slide tile: the first non-empty text field. */

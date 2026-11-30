@@ -2,6 +2,28 @@ import { z } from "zod";
 import { DEFAULT_STRUCTURE, deckStructureSchema, slideFieldsSchemaFor, type SlideRole } from "./deck-structure";
 import type { SlideFields, SlideImage } from "./index";
 
+export const MAX_DESIGN_TEMPLATES = 12;
+
+/** A fixed character (an uploaded image asset) drawn on the account's pages: where, how big, on which kinds of page. */
+export const characterSchema = z.object({
+  assetId: z.string().nullable().default(null),
+  side: z.enum(["left", "right"]).default("right"),
+  size: z.enum(["s", "m", "l"]).default("m"),
+  roles: z.array(z.enum(["cover", "empathy", "point", "pick", "cta"])).default(["cover", "empathy", "point", "pick", "cta"])
+});
+export type CharacterSetting = z.infer<typeof characterSchema>;
+
+/** A named snapshot of a design the owner can try out, apply or delete (the spec is the renderer's DesignSpec, kept opaque here). */
+export const designTemplateSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(40),
+  spec: z.record(z.string(), z.unknown()),
+  summary: z.string().max(1000).default(""),
+  structure: deckStructureSchema,
+  createdAt: z.string()
+});
+export type DesignTemplate = z.infer<typeof designTemplateSchema>;
+
 /**
  * An account's design, as stored. `spec` is the renderer's DesignSpec kept opaque here (the renderer
  * owns and validates its shape); it is null until a design has been created from references.
@@ -20,7 +42,12 @@ export const accountDesignSchema = z.object({
   /** The account's page structure: which pages a post has, in order. */
   structure: deckStructureSchema.default(() => [...DEFAULT_STRUCTURE]),
   /** The AI's one-line description of the structure it inferred from the references. */
-  structureSummary: z.string().max(500).default("")
+  structureSummary: z.string().max(500).default(""),
+  /** Saved templates (snapshots of spec + structure) and the one the live design was last applied from. */
+  templates: z.array(designTemplateSchema).max(MAX_DESIGN_TEMPLATES).default([]),
+  activeTemplateId: z.string().nullable().default(null),
+  /** The account's fixed character, drawn behind the text of every chosen page. Account-level, not part of a template. */
+  character: characterSchema.default(() => characterSchema.parse({}))
 });
 export type AccountDesign = z.infer<typeof accountDesignSchema>;
 

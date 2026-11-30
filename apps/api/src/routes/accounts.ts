@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { chatCostUsd } from "@ama/integrations";
 import {
   DEFAULT_DESIGN_SPEC,
@@ -10,7 +10,19 @@ import {
   requestStructureFromReferences
 } from "@ama/renderer";
 import type { Account, AccountDesign } from "@ama/shared";
-import { accountDesignSchema, autoRunSettingsSchema, deckStructureSchema, roleOf } from "@ama/shared";
+import {
+  TemplateLimitError,
+  accountDesignSchema,
+  addTemplate,
+  applyTemplate,
+  autoRunSettingsSchema,
+  characterSchema,
+  backupLive,
+  deckStructureSchema,
+  removeTemplate,
+  renameTemplate,
+  roleOf
+} from "@ama/shared";
 import { z } from "zod";
 import { createRepo, type Bindings } from "../lib/env";
 import {
@@ -282,8 +294,9 @@ accountRoutes.post("/accounts/:id/design/analyze", async (c) => {
     return c.json({ error: error instanceof Error ? error.message : "Could not create the design" }, 502);
   }
 
+  const now = new Date().toISOString();
   const design: AccountDesign = {
-    ...current,
+    ...backupLive(current, `再生成前 ${now.slice(0, 10)}`, crypto.randomUUID(), now),
     spec: result.spec,
     guideline,
     referenceNote,
@@ -344,5 +357,105 @@ accountRoutes.put("/accounts/:id/structure", async (c) => {
     structure: normalizeStructure(parsed.data),
     updatedAt: new Date().toISOString()
   });
+  return c.json({ design: designView(updated?.design) });
+});
+
+const templateNameSchema = z.string().trim().min(1).max(40);
+
+/**
+ * Create a template without touching the live design: either a copy of the live design ("current")
+ * or a fresh one derived from the saved references plus an optional guideline ("generate").
+ */
+accountRoutes.post("/accounts/:id/design/templates", async (c) => {
+  const parsed = z
+    .object({
+      name: templateNameSchema,
+      source: z.enum(["current", "generate"]),
+      guideline: z.string().max(4000).optional(),
+      referenceNote: z.string().max(500).optional(),
+      /** The template's own page structure (default: the live one). The live design is not changed. */
+      structure: deckStructureSchema.optional()
+    })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  const repo = createRepo(c.env);
+  const account = await repo.getAccount(c.req.param("id"));
+  if (!account) return c.json({ error: "Account not found" }, 404);
+  const current = account.design ?? accountDesignSchema.parse({});
+  const now = new Date().toISOString();
+
+  try {
+    let next: AccountDesign;
+    if (parsed.data.source === "current") {
+      if (!current.spec) return c.json({ error: "先にデザインを作成してください" }, 409);
+      next = addTemplate(current, { name: parsed.data.name, spec: current.spec }, crypto.randomUUID(), now);
+    } else {
+      const references = c.env.IMAGE_ASSETS ? await loadDesignReferenceImages(c.env.IMAGE_ASSETS, account.id).catch(() => []) : [];
+      const guideline = parsed.data.guideline ?? current.guideline;
+      const structure = parsed.data.structure ? normalizeStructure(parsed.data.structure) : current.structure;
+      const result = await requestDesignFromReferences({
+        apiKey: c.env.OPENAI_API_KEY,
+        images: references.map((reference) => reference.src),
+        pages: references.map((reference) => reference.page),
+        palettes: references.map((reference) => reference.palette ?? ""),
+        structure,
+        guideline,
+        referenceNote: parsed.data.referenceNote ?? current.referenceNote
+      });
+      next = {
+        ...addTemplate(current, { name: parsed.data.name, spec: result.spec, summary: result.summary, structure }, crypto.randomUUID(), now),
+        analysisCostUsd: current.analysisCostUsd + (result.usage ? (chatCostUsd(result.usage.model, result.usage) ?? 0) : 0)
+      };
+    }
+    const updated = await repo.updateAccountDesign(account.id, next);
+    return c.json({ design: designView(updated?.design) });
+  } catch (error) {
+    if (error instanceof TemplateLimitError) return c.json({ error: error.message }, 409);
+    return c.json({ error: error instanceof Error ? error.message : "Could not create the template" }, 502);
+  }
+});
+
+/** Run a change on the account's design and save it; 404 when the account or template does not exist. */
+async function changeTemplates(
+  c: Context<{ Bindings: Bindings }>,
+  change: (design: AccountDesign, now: string) => AccountDesign | null
+) {
+  const repo = createRepo(c.env);
+  const account = await repo.getAccount(c.req.param("id") ?? "");
+  if (!account) return c.json({ error: "Account not found" }, 404);
+  const next = change(account.design ?? accountDesignSchema.parse({}), new Date().toISOString());
+  if (!next) return c.json({ error: "Template not found" }, 404);
+  const updated = await repo.updateAccountDesign(account.id, next);
+  return c.json({ design: designView(updated?.design) });
+}
+
+/** Make a template the live design (the look it replaces is kept as a template). */
+accountRoutes.post("/accounts/:id/design/templates/:templateId/apply", (c) =>
+  changeTemplates(c, (design, now) => applyTemplate(design, c.req.param("templateId"), crypto.randomUUID(), now))
+);
+
+accountRoutes.patch("/accounts/:id/design/templates/:templateId", async (c) => {
+  const parsed = z.object({ name: templateNameSchema }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  return changeTemplates(c, (design, now) => renameTemplate(design, c.req.param("templateId"), parsed.data.name, now));
+});
+
+accountRoutes.delete("/accounts/:id/design/templates/:templateId", (c) =>
+  changeTemplates(c, (design, now) => removeTemplate(design, c.req.param("templateId"), now))
+);
+
+/** Set (or clear with `assetId: null`) the account's fixed character: an image from the asset library. */
+accountRoutes.put("/accounts/:id/design/character", async (c) => {
+  const parsed = characterSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  const repo = createRepo(c.env);
+  const account = await repo.getAccount(c.req.param("id"));
+  if (!account) return c.json({ error: "Account not found" }, 404);
+  if (parsed.data.assetId) {
+    const asset = await repo.getImageAsset(parsed.data.assetId);
+    if (!asset || asset.accountId !== account.id) return c.json({ error: "画像が見つかりません。アセットライブラリの画像を選んでください" }, 404);
+  }
+  const current = account.design ?? accountDesignSchema.parse({});
+  const updated = await repo.updateAccountDesign(account.id, { ...current, character: parsed.data, updatedAt: new Date().toISOString() });
   return c.json({ design: designView(updated?.design) });
 });

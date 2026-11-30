@@ -38,6 +38,19 @@ const typeSchema = z.object({
   bodyScale: z.number().min(0.8).max(1.1).default(1),
   numScale: z.number().min(0.6).max(1.2).default(1),
   underlineHeads: z.boolean().default(false),
+  /** Words wrapped in {{ }} in the copy: color, size (share of the line's size) and underline. */
+  emphasisColor: hex.default("#e8590c"),
+  emphasisScale: z.number().min(1).max(1.5).default(1.2),
+  emphasisUnderline: z.boolean().default(true),
+  /** `[[word]]` boxed highlight: the box color and the (large) text color on it. */
+  boxFill: hex.default("#ffffff"),
+  boxInk: hex.default("#c0392b"),
+  /** Depth of headings, titles and numbers: flat, a hard drop shadow, a thick outline, or a stacked extrusion. */
+  depth: z.enum(["none", "shadow", "outline", "extrude", "layered"]).default("none"),
+  /** Shadow / extrusion color. */
+  depthColor: hex.default("#0b2c53"),
+  /** Outline color of the "layered" look (outline + offset shadow, like a sticker headline). */
+  depthAccent: hex.default("#c0392b"),
   /** em */
   letterSpacing: z.number().min(-0.02).max(0.1).default(0)
 });
@@ -54,6 +67,14 @@ const layoutSchema = z.object({
   decor: z.enum(["blobs", "dots", "stripes", "none"]).default("blobs"),
   /** Arrangement of the content pages: classic (stacked), split (number column + text column), banner (heading band on top). */
   structure: z.enum(["classic", "split", "banner"]).default("classic"),
+  /** Empathy pages show their heading as a thought bubble (white, rounded, with a tail) instead of a colored bar. */
+  bubble: z.boolean().default(false),
+  /** Content pages show "2/6" at the top right. */
+  pageCounter: z.boolean().default(false),
+  /** Surface texture drawn over the page (and card): a woven linen, soft paper or fine grain. */
+  texture: z.enum(["none", "linen", "paper", "grain"]).default("none"),
+  /** Information density: "dense" packs more copy per page (smaller type, taller text boxes, sentence-per-line body). */
+  density: z.enum(["standard", "dense"]).default("standard"),
   /** How much each post may deviate from this design: none / subtle (accent color, number side) / lively (+ underline, decoration). */
   variety: z.enum(["none", "subtle", "lively"]).default("subtle"),
   /** Which background artwork variant a post uses (taken modulo the variants a role has). Chosen per post. */
@@ -71,8 +92,8 @@ const layoutSchema = z.object({
  */
 const rolePatchSchema = z.object({
   theme: themeSchema.pick({ bg: true, card: true, ink: true, primary: true, bar: true, onBar: true }).partial(),
-  type: typeSchema.pick({ headWeight: true, bodyWeight: true, headScale: true, bodyScale: true, numScale: true, underlineHeads: true }).partial(),
-  layout: layoutSchema.pick({ numberAlign: true, headAlign: true, bodyAlign: true, frame: true, radius: true, decor: true, structure: true }).partial()
+  type: typeSchema.pick({ boxFill: true, boxInk: true, depth: true, depthColor: true, depthAccent: true, headWeight: true, bodyWeight: true, headScale: true, bodyScale: true, numScale: true, underlineHeads: true }).partial(),
+  layout: layoutSchema.pick({ bubble: true, pageCounter: true, texture: true, numberAlign: true, headAlign: true, bodyAlign: true, frame: true, radius: true, decor: true, structure: true }).partial()
 }).partial();
 export type RolePatch = z.infer<typeof rolePatchSchema>;
 
@@ -164,6 +185,15 @@ function readableOn(foreground: string, surface: string, minimum: number): strin
   return contrastRatio("#111111", surface) >= contrastRatio("#ffffff", surface) ? "#111111" : "#ffffff";
 }
 
+/** Colors tried, in order, when the emphasis color cannot be read on a dark or colored surface. */
+const EMPHASIS_FALLBACKS = ["#ffd43b", "#ff922b", "#ff6b6b", "#74c0fc"];
+
+/** The emphasis color if readable on `surface`; else the first readable alternative (keeps it a highlight, not plain black/white). */
+function emphasisOn(color: string, surface: string, alternatives: readonly string[]): string {
+  const candidates = [color, ...alternatives, ...EMPHASIS_FALLBACKS];
+  return candidates.find((candidate) => contrastRatio(candidate, surface) >= MIN_LARGE_TEXT_CONTRAST) ?? readableOn(color, surface, MIN_LARGE_TEXT_CONTRAST);
+}
+
 /**
  * Guardrail: swap any text color that would be hard to read on its surface. Text sits on the card
  * panel, or straight on the page background when the design has no frame (checking the worse of the
@@ -180,6 +210,11 @@ export function ensureReadable(spec: DesignSpec): DesignSpec {
       primary: readableOn(t.primary, surface, MIN_LARGE_TEXT_CONTRAST),
       onAccent: readableOn(t.onAccent, t.accent, MIN_TEXT_CONTRAST),
       onBar: readableOn(t.onBar, t.bar, MIN_TEXT_CONTRAST)
+    },
+    type: {
+      ...spec.type,
+      emphasisColor: emphasisOn(spec.type.emphasisColor, surface, [t.accent, ...t.accentAlternates]),
+      boxInk: readableOn(spec.type.boxInk, spec.type.boxFill, MIN_LARGE_TEXT_CONTRAST)
     }
   };
 }

@@ -9,3 +9,4 @@ export * from "./layout";
 export * from "./image-size";
 export * from "./structure";
 export * from "./palette";
+export * from "./texture";

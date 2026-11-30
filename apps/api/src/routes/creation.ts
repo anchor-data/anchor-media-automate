@@ -6,7 +6,7 @@ import {
   type CreationRunInput,
   type CreationToolContext
 } from "@ama/integrations";
-import type { AgentRun, Idea, Post, SlideDeck } from "@ama/shared";
+import type { AccountDesign, AgentRun, Density, Idea, Post, SlideDeck } from "@ama/shared";
 import {
   DEFAULT_STRUCTURE,
   addCost,
@@ -25,6 +25,17 @@ import { renderPost } from "../lib/render";
 import { keepOtherImages, mergeSinglePage } from "../lib/single-slide";
 
 export const creationRoutes = new Hono<{ Bindings: Bindings }>();
+
+/** How much copy a page may carry: "dense" when the account's design uses the information-dense layout. */
+function densityOf(design: AccountDesign | undefined): Density {
+  const layout = design?.spec?.layout as { density?: unknown } | undefined;
+  return layout?.density === "dense" ? "dense" : "standard";
+}
+
+async function accountDesignOf(repo: Repository, ideaId: string): Promise<AccountDesign | undefined> {
+  const idea = await repo.getIdea(ideaId);
+  return idea ? (await repo.getAccount(idea.accountId))?.design : undefined;
+}
 
 function toolContext(repo: Repository): CreationToolContext {
   return {
@@ -57,8 +68,10 @@ export async function generatePost(
     // A regenerated copy keeps the design the post already has.
     const stored = deckExtrasFrom((await repo.getPost(postId))?.post.slidesJson);
     // A post keeps its own structure; a new one takes the account's.
-    const structure = stored.structure ?? (await repo.getAccount(input.accountId))?.design?.structure ?? DEFAULT_STRUCTURE;
-    const agentOutput = await createCreationAgent({ openAiApiKey: env.OPENAI_API_KEY }).run({ ...input, structure }, toolContext(repo));
+    const account = await repo.getAccount(input.accountId);
+    const structure = stored.structure ?? account?.design?.structure ?? DEFAULT_STRUCTURE;
+    const density = densityOf(account?.design);
+    const agentOutput = await createCreationAgent({ openAiApiKey: env.OPENAI_API_KEY }).run({ ...input, structure, density }, toolContext(repo));
     const previousDeck = onlyPage !== undefined ? input.previousDeck : undefined;
     const deck = previousDeck ? mergeSinglePage(previousDeck, agentOutput.deck, onlyPage!) : agentOutput.deck;
     const output = { ...agentOutput, deck };
@@ -156,8 +169,9 @@ creationRoutes.patch("/posts/:id", async (c) => {
 
   const current = parseDeckSlides(post.slidesJson);
   const structure = current?.structure ?? deckExtrasFrom(post.slidesJson).structure ?? DEFAULT_STRUCTURE;
+  const density = densityOf(post.ideaId ? await accountDesignOf(repo, post.ideaId) : undefined);
   if (parsed.data.slides) {
-    const checked = slideFieldsSchemaFor(structure).safeParse(parsed.data.slides);
+    const checked = slideFieldsSchemaFor(structure, density).safeParse(parsed.data.slides);
     if (!checked.success) return c.json({ error: checked.error.flatten() }, 400);
   }
   const slides = parsed.data.slides ?? current?.slides;
@@ -172,7 +186,7 @@ creationRoutes.patch("/posts/:id", async (c) => {
         caption: parsed.data.caption ?? post.caption,
         hashtags: parsed.data.hashtags ?? post.hashtags ?? []
       };
-      const check = validateDeck(deck, { idea, guideline, structure });
+      const check = validateDeck(deck, { idea, guideline, structure, density });
       if (!check.ok) return c.json({ error: check.errors }, 422);
     }
   }

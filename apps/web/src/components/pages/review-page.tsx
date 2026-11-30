@@ -144,6 +144,7 @@ export function ReviewPage() {
                     key={slide.index}
                     variant="card"
                     index={i}
+                    priority={i < 2}
                     url={selected.assetUrls?.[i]}
                     onImageError={refreshExpiredPreview}
                     headline={slideHeadline(selected.slides, i, selected.structure)}

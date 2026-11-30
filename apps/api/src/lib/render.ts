@@ -2,7 +2,7 @@ import type { Repository } from "@ama/db";
 import { bytesToDataUrl, type CanvaClient } from "@ama/integrations";
 import { PPTX_MIME, renderDeckPptx, resolvePostDesign } from "@ama/renderer";
 import { DEFAULT_STRUCTURE, deckExtrasFrom, parseDeckSlides, slidesJsonWith } from "@ama/shared";
-import type { Post, SlideImage } from "@ama/shared";
+import type { AccountDesign, Post, SlideImage } from "@ama/shared";
 import { loadBackgroundImages } from "./design-backgrounds";
 import { imageAssetKey } from "./image-assets";
 
@@ -25,6 +25,16 @@ async function loadImageData(
     })
   );
   return Object.fromEntries(loaded.filter((entry): entry is [string, string] => entry !== null));
+}
+
+/** The account's fixed character as a placement with its image bytes; null when none is set or its file is gone. */
+export async function loadCharacter(repo: Repository, bucket: R2Bucket | undefined, design: AccountDesign | undefined) {
+  const setting = design?.character;
+  if (!bucket || !setting?.assetId) return null;
+  const asset = await repo.getImageAsset(setting.assetId);
+  const object = asset ? await bucket.get(imageAssetKey(asset.id)) : null;
+  if (!asset || !object) return null;
+  return { src: bytesToDataUrl(new Uint8Array(await object.arrayBuffer()), asset.contentType), side: setting.side, size: setting.size, roles: setting.roles };
 }
 
 function errorMessage(error: unknown): string {
@@ -65,7 +75,8 @@ export async function renderPost(
       const images = await loadImageData(repo, options.imageBucket, extras.images);
       // Artwork is optional: an account without any renders exactly as before.
       const backgrounds = options.imageBucket ? await loadBackgroundImages(options.imageBucket, account.id).catch(() => ({})) : {};
-      const pptx = await renderDeckPptx({ spec: design, fields: slides.slides, handle: account.instagramHandle, images, structure: slides.structure, backgrounds });
+      const character = (await loadCharacter(repo, options.imageBucket, account.design).catch(() => null)) ?? undefined;
+      const pptx = await renderDeckPptx({ spec: design, fields: slides.slides, handle: account.instagramHandle, images, structure: slides.structure, backgrounds, character });
       ({ designId } = await canva.importFile({ title: post.title, bytes: pptx, mimeType: PPTX_MIME }));
     }
 

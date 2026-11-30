@@ -35,6 +35,18 @@ Adding an account is a step-by-step wizard; see [`onboarding.md`](./onboarding.m
 - Every page is described once as a flat list of elements (`layoutSlide`); the HTML preview and the PPTX for Canva are both drawn from it, so they match. Text is wrapped at word boundaries by our own code before it is drawn.
 - A page with an image (an uploaded asset or an AI illustration chosen by the creation agent) gets an image layout. The whole image is shown (never cropped), centered in its box. Uploaded assets come from R2; AI illustrations use the account's image style prompt (model `gpt-image-1-mini`).
 
+## Templates, emphasis, depth and density
+
+- **Templates.** The デザイン page lists the account's saved templates (snapshots of spec + structure, `accounts.design_json.templates`, max 12). 「新規作成」 opens a modal where a template is made (copy of the live design, or derived from references + guideline + its own page structure); creating never changes the live design. 「適用」 makes a template live and keeps the look it replaces as a template (`applyTemplate` in `@ama/shared`); re-deriving the design also backs up the old one first.
+- **Emphasis.** Copy may wrap key words in `{{ }}`. They are drawn larger / colored / underlined (`type.emphasisColor|Scale|Underline`); markers never count toward character limits (`stripEmphasis`), and the creation agent is told to use them. The color falls back to a readable highlight on dark cards.
+- **Depth.** `type.depth` (`none | shadow | outline | extrude`, color `depthColor`) gives headings, titles and numbers a 3D look. HTML draws all three; PPTX uses a text shadow/outline (extrude is approximated by a longer shadow).
+- **Density.** `layout.density: dense` allows more copy per field (`denseMax` in `ROLE_FIELDS`; limits are passed to the creation agent and validation via `Density`), draws the body one sentence per line in smaller type with a taller box, and compacts the heading/number area. Type shrinks to fit the box. The editor's hard limit is the dense one.
+- **Texture.** `layout.texture` (`linen | paper | grain`) overlays a generated surface on the page and card. It is a real gray+alpha PNG made in code (`texture.ts`, 360x450, scaled 3x; light threads on dark pages, dark on light ones), so the HTML preview and the PPTX that Canva imports match. Low alpha by design: it never hurts legibility.
+- **Layered text.** `type.depth: layered` draws an outline (`depthAccent`) with a hard offset shadow (`depthColor`) behind it, the sticker-headline look; PPTX gets both an outline and a shadow.
+- **Blocks.** Parts beyond number/heading/body, all driven by the spec and by light markup in the existing fields (no schema change): `[[word]]` is a boxed highlight (big `boxInk` text on a `boxFill` box); a body whose 2+ lines all start with `×`, `✓` or `・` is drawn as a rounded white list box (NG marks in `boxInk`); `layout.bubble` turns the empathy heading into a thought bubble with a tail; `layout.pageCounter` shows `n/N` on content pages. The creation agent is told when to use each. The editor shows `{{語}}` / `[[語]]` hints.
+- **Fixed character.** The account's `character` (an asset-library image, side, size, page kinds) is drawn in the lower corner behind the text on every chosen page.
+- All of these are part of the derived `DesignSpec`, so another account gets the same quality by setting its own references/guideline.
+
 ## Cost tracking
 
 Costs are measured from the models' token usage, not estimated: `slides_json.costUsd { copy, images, design }` per post (a regeneration adds to it) and `accounts.design_json.analysisCostUsd` for deriving a design. The editor shows the per-post total.

@@ -3,10 +3,12 @@ import { z } from "zod";
 import {
   DEFAULT_STRUCTURE,
   describeStructure,
+  type Density,
   fieldKeys,
   imageSlotsFor,
   slideDeckSchemaFor,
   slideFieldsSchema,
+  stripEmphasis,
   type SlideRole
 } from "@ama/shared";
 import type {
@@ -41,6 +43,8 @@ export type CreationRunInput = {
   previousDeck?: SlideDeck;
   /** Pages of the deck: the account's structure. Default: the 8-page deck. */
   structure?: SlideRole[];
+  /** How much copy each page may carry (the account design's density). Default: standard. */
+  density?: Density;
 };
 
 export type CreationRunOutput = {
@@ -65,6 +69,7 @@ export type DeckContext = {
   imageGeneration?: boolean;
   /** Pages of the deck. Default: the 8-page deck. */
   structure?: readonly SlideRole[];
+  density?: Density;
 };
 
 export type DeckValidation =
@@ -79,7 +84,7 @@ export function expectedPostType(idea: Pick<Idea, "jobId">, guideline: Pick<Guid
 }
 
 export function deckText(deck: SlideDeck): string {
-  return [...Object.values(deck.slides), deck.caption, ...deck.hashtags].join("\n");
+  return [...Object.values(deck.slides).map(stripEmphasis), deck.caption, ...deck.hashtags].join("\n");
 }
 
 /** NG rules are free-text policies; flag the ones a human wrote as quoted phrases that appear verbatim. */
@@ -90,7 +95,7 @@ export function findNgPhraseViolations(deck: SlideDeck, ngRules: readonly string
 
 /** Pure, shared by every agent implementation and by the API before anything is stored. */
 export function validateDeck(raw: unknown, context: DeckContext): DeckValidation {
-  const parsed = slideDeckSchemaFor(context.structure ?? DEFAULT_STRUCTURE).safeParse(raw);
+  const parsed = slideDeckSchemaFor(context.structure ?? DEFAULT_STRUCTURE, context.density).safeParse(raw);
   if (!parsed.success) {
     return {
       ok: false,
@@ -134,8 +139,8 @@ export function slideFieldNames(): string[] {
 }
 
 /** Human-readable `field: max N chars` lines for a structure. */
-export function describeSlideLimits(structure: readonly SlideRole[] = DEFAULT_STRUCTURE): string {
-  return fieldKeys(structure)
+export function describeSlideLimits(structure: readonly SlideRole[] = DEFAULT_STRUCTURE, density: Density = "standard"): string {
+  return fieldKeys(structure, density)
     .map((f) => `- ${f.key}: max ${f.max} chars`)
     .join("\n");
 }
@@ -232,7 +237,7 @@ const getJobArgsSchema = z.object({ jobId: z.string() });
 export function buildCreationUserMessage(ideaId: string, input: CreationRunInput): string {
   return [
     `ideaId: ${ideaId}`,
-    `Build the ${(input.structure ?? DEFAULT_STRUCTURE).length}-slide deck for this idea, then call submit_deck. Pages:\n${describeStructure(input.structure ?? DEFAULT_STRUCTURE)}`,
+    `Build the ${(input.structure ?? DEFAULT_STRUCTURE).length}-slide deck for this idea, then call submit_deck. Pages:\n${describeStructure(input.structure ?? DEFAULT_STRUCTURE, input.density)}`,
     input.feedback ? `Operator feedback to apply:\n${input.feedback}` : null,
     input.previousDeck ? `Previous deck (improve, do not repeat verbatim):\n${JSON.stringify(input.previousDeck)}` : null
   ]
@@ -255,6 +260,7 @@ export class OpenAICreationAgent implements CreationAgent {
     if (!guideline) throw new Error(`No active guideline for account ${idea.accountId}`);
 
     const structure = input.structure ?? DEFAULT_STRUCTURE;
+    const density = input.density ?? "standard";
     const slots = imageSlotsFor(structure);
     const imageAssets = (await tools.listImageAssets?.(idea.accountId)) ?? [];
     const imageGeneration = Boolean((await tools.getImageStylePrompt?.(idea.accountId))?.trim());
@@ -313,7 +319,7 @@ export class OpenAICreationAgent implements CreationAgent {
             images: payload.images,
             imagePrompts: payload.imagePrompts
           },
-          { idea, guideline, imageAssets, imageGeneration, structure }
+          { idea, guideline, imageAssets, imageGeneration, structure, density }
         );
         if (!result.ok) {
           state.rejections += 1;
@@ -336,10 +342,12 @@ Rules:
 - Content style is inspired-by わかる転職 (structure/hooks); never copy brand text or characters.
 - Write in Japanese unless the guideline says otherwise. Respect every NG rule and the CTA/hashtag policy.
 - The deck has exactly these pages, in this order (fill every listed field):
-${describeStructure(structure)}
+${describeStructure(structure, density)}
 - Pick page (role "pick"), if the deck has one: postType job_pick only when the idea has a jobId and guideline.jobPickEnabled; otherwise knowhow with a summary/checklist.
-- Never exceed these limits (count characters, not bytes):
-${describeSlideLimits(structure)}
+- Never exceed these limits (count characters, not bytes; {{ }} markers do not count):
+${describeSlideLimits(structure, density)}
+${density === "dense" ? "- This account uses an information-dense layout: fill every field close to its limit with concrete facts, numbers, examples and short sentences (one idea per sentence, ended with 。), not generalities.\n" : ""}- Emphasis: wrap the one or two words that carry the message in {{ }} (e.g. "面接で{{絶対に}}言ってはいけない{{NGワード}}"). They are drawn larger, colored and underlined, so emphasize only key words (at most 2 per field, never a whole sentence), mainly in cover titles, heads and bodies. Never use {{ }} for anything else.
+- Blocks: (a) at most ONE [[word]] per deck page is allowed for the single strongest claim (e.g. "特に[[言葉遣い]]"): it is drawn as big colored text on a white box, so keep it to a short word. (b) A body may be a list of 2-4 short lines (each under 14 characters) that all start with "× " (things not to do), "✓ " or "・"; it is drawn as a boxed list. Use a list for NG examples or checklists, and separate lines with a line break. Do not mix list lines and normal sentences in one body.
 
 Required workflow:
 1) get_idea, get_guideline, list_references, list_image_assets (and get_job for job_pick).

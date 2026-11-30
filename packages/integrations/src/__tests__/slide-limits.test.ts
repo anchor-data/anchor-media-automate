@@ -1,4 +1,4 @@
-import { DEFAULT_STRUCTURE, ROLE_FIELDS, SLIDE_FIELD_LIMITS, fieldKeys, slideFieldsSchema } from "@ama/shared";
+import { DEFAULT_STRUCTURE, ROLE_FIELDS, SLIDE_FIELD_LIMITS, fieldKeys, slideFieldsSchema, slideFieldsSchemaFor } from "@ama/shared";
 import { describe, expect, it } from "vitest";
 
 describe("slide field limits", () => {
@@ -25,5 +25,15 @@ describe("slide field limits", () => {
     const base = Object.fromEntries(Object.keys(SLIDE_FIELD_LIMITS).map((key) => [key, "あ"]));
     expect(slideFieldsSchema.safeParse({ ...base, s1_title: "あ".repeat(20) }).success).toBe(true);
     expect(slideFieldsSchema.safeParse({ ...base, s1_title: "あ".repeat(21) }).success).toBe(false);
+  });
+});
+
+describe("emphasis markers and limits", () => {
+  it("do not count toward a field's character limit", () => {
+    const schema = slideFieldsSchemaFor(DEFAULT_STRUCTURE);
+    const base = Object.fromEntries(Object.keys(schema.shape).map((key) => [key, ""]));
+    const twenty = "かきくけこさしすせそたちつてとなにぬねの";
+    expect(schema.safeParse({ ...base, s1_title: `{{あ}}${twenty.slice(1)}` }).success).toBe(true);
+    expect(schema.safeParse({ ...base, s1_title: `{{あいう}}${twenty}` }).success).toBe(false);
   });
 });

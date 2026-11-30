@@ -471,6 +471,11 @@ button.trow:hover, a.trow:hover { background: var(--accent-wash); }
 .slide-tile.dark { background: var(--ink); color: #fff; }
 .slide-tile.accent { background: var(--accent); color: #fff; }
 .slide-tile.has-image { background: var(--gray); }
+.slide-tile.loading { background: linear-gradient(100deg, var(--gray) 30%, #fff 50%, var(--gray) 70%) 0 0 / 200% 100%; animation: slide-shimmer 1.2s linear infinite; }
+.slide-tile.loading img { opacity: 0; }
+.slide-tile img { transition: opacity .2s ease; }
+@keyframes slide-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .slide-tile.loading { animation: none; } }
 .slide-tile.active { border-color: var(--accent); }
 .slide-tile-no { position: absolute; left: 8px; bottom: 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; text-shadow: 0 0 3px rgba(0,0,0,0.25); }
 .slide-tile.has-image .slide-tile-no { color: #fff; }

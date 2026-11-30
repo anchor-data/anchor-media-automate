@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { accountDesignSchema } from "./deck-extras";
-import { DEFAULT_STRUCTURE, fieldKeys, imageSlotsFor, slideFieldsSchemaFor, type SlideRole } from "./deck-structure";
+import { DEFAULT_STRUCTURE, fieldKeys, imageSlotsFor, slideFieldsSchemaFor, type Density, type SlideRole } from "./deck-structure";
 
 export const accountSchema = z.object({
   id: z.string(),
@@ -302,10 +302,10 @@ export const slideImagePromptSchema = z.object({
 export type SlideImagePrompt = z.infer<typeof slideImagePromptSchema>;
 
 /** A generated deck for a structure: its text fields, optional images, caption and hashtags. */
-export function slideDeckSchemaFor(structure: readonly SlideRole[]) {
+export function slideDeckSchemaFor(structure: readonly SlideRole[], density: Density = "standard") {
   return z.object({
     postType: postTypeSchema,
-    slides: slideFieldsSchemaFor(structure),
+    slides: slideFieldsSchemaFor(structure, density),
     images: z
       .array(slideImageSchema.refine((image) => imageSlotsFor(structure).includes(image.slot), "image slot beyond the last page"))
       .max(structure.length)
@@ -388,3 +388,5 @@ export function captionWithHashtags(caption: string, hashtags: readonly string[]
 
 export * from "./deck-extras";
 export * from "./deck-structure";
+export * from "./emphasis";
+export * from "./design-templates";

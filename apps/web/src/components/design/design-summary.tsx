@@ -1,9 +1,12 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { renderSlideHtml, SLIDE_HEIGHT, SLIDE_WIDTH } from "@ama/renderer/src/html";
+import { textureDataUrl } from "@ama/renderer/src/texture";
 import type { DesignSpec } from "@ama/renderer/src/spec";
 import { varySpec } from "@ama/renderer/src/vary";
 import type { SlideRole } from "@ama/shared";
+import type { CharacterPlacement } from "@ama/renderer/src/layout";
 import type { AccountDesignView } from "../../lib/api";
 import { ROLE_LABEL } from "../../lib/slides";
 import { sampleFieldsFor } from "../../lib/sample-fields";
@@ -22,14 +25,25 @@ const examplePageOf = (structure: readonly SlideRole[]): number => Math.max(1, s
 /** Fixed seeds so the examples do not jump around between renders. */
 const VARIATION_SEEDS = ["sample-a", "sample-b", "sample-c"] as const;
 
-function SlidePreview({ spec, index, handle, width, backgrounds, structure }: { spec: DesignSpec; index: number; handle: string; width: number; backgrounds?: BackgroundUrls; structure: readonly SlideRole[] }) {
+export function SlidePreview({ spec, index, handle, width, backgrounds, structure, character }: { spec: DesignSpec; index: number; handle: string; width: number; backgrounds?: BackgroundUrls; structure: readonly SlideRole[]; character?: CharacterPlacement }) {
   const scale = width / SLIDE_WIDTH;
+  // The texture image is generated in the browser (cached per kind and tone).
+  const [texture, setTexture] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    const pending = textureDataUrl(spec.layout.texture, spec.theme.bg);
+    if (!pending) setTexture(undefined);
+    else void pending.then((url) => !cancelled && setTexture(url)).catch(() => !cancelled && setTexture(undefined));
+    return () => {
+      cancelled = true;
+    };
+  }, [spec.layout.texture, spec.theme.bg]);
   return (
     <div style={{ width, height: SLIDE_HEIGHT * scale, overflow: "hidden", borderRadius: 8, boxShadow: "0 1px 4px rgba(0,0,0,.2)" }}>
       <iframe
         title={`preview ${index}`}
         sandbox=""
-        srcDoc={renderSlideHtml({ spec, index, fields: sampleFieldsFor(structure), handle, backgrounds, structure })}
+        srcDoc={renderSlideHtml({ spec, index, fields: sampleFieldsFor(structure, spec.layout.density === "dense"), handle, backgrounds, structure, character, texture })}
         style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT, border: 0, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }}
       />
     </div>
@@ -63,6 +77,9 @@ function Swatches({ spec }: { spec: DesignSpec }) {
   );
 }
 
+const TEXTURE_LABEL: Record<DesignSpec["layout"]["texture"], string> = { none: "なし", linen: "麻布", paper: "紙", grain: "ざらつき" };
+const DEPTH_LABEL: Record<DesignSpec["type"]["depth"], string> = { none: "なし", shadow: "影", outline: "縁取り", extrude: "押し出し", layered: "縁取り+影" };
+
 const VARIETY_LABEL: Record<DesignSpec["layout"]["variety"], string> = {
   none: "変えない",
   subtle: "少しだけ (色・番号の位置)",
@@ -84,10 +101,12 @@ interface DesignSummaryProps {
   backgrounds?: BackgroundUrls;
   /** Saved reference screenshots; the ones that name a page are shown next to that page of the sample. */
   references?: readonly SavedReference[];
+  /** The account's fixed character, drawn on the sample pages. */
+  character?: CharacterPlacement;
 }
 
 /** The saved design at a glance: description, colors, key settings, page structure and sample pages. */
-export function DesignSummary({ design, handle, previewWidth = 220, backgrounds, references = [] }: DesignSummaryProps) {
+export function DesignSummary({ design, handle, previewWidth = 220, backgrounds, references = [], character }: DesignSummaryProps) {
   const { spec, structure } = design;
   const samplePages = samplePagesFor(structure, references);
   return (
@@ -103,6 +122,7 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
         <li>見出しの太さ: {spec.type.headWeight} / 本文: {spec.type.bodyWeight}</li>
         <li>角丸: {spec.layout.radius}px · 枠: {spec.layout.frame} · 装飾: {spec.layout.decor}</li>
         <li>ページの配置: {STRUCTURE_LABEL[spec.layout.structure]}</li>
+        <li>質感: {TEXTURE_LABEL[spec.layout.texture]} · 文字の立体感: {DEPTH_LABEL[spec.type.depth]} · 吹き出し: {spec.layout.bubble ? "あり" : "なし"} · ページ数表示: {spec.layout.pageCounter ? "あり" : "なし"}</li>
         <li>番号の位置: {spec.layout.numberAlign} · 見出しの下線: {spec.type.underlineHeads ? "あり" : "なし"}</li>
         <li>投稿ごとの変化: {VARIETY_LABEL[spec.layout.variety]}</li>
         {Object.keys(spec.roles).length > 0 ? (
@@ -129,7 +149,7 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
                     <span className="muted small">参考</span>
                   </div>
                 ) : null}
-                <SlidePreview spec={spec} index={page} handle={handle} width={previewWidth} backgrounds={backgrounds} structure={structure} />
+                <SlidePreview spec={spec} index={page} handle={handle} width={previewWidth} backgrounds={backgrounds} structure={structure} character={character} />
               </div>
             </div>
           );
@@ -140,7 +160,7 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
           <span className="muted small">投稿ごとの変化の例(同じデザインから、色・配置・背景を少しずつ変えます)</span>
           <div className="row gap-12" style={{ flexWrap: "wrap" }}>
             {VARIATION_SEEDS.map((seed) => (
-              <SlidePreview key={seed} spec={varySpec(spec, seed)} index={examplePageOf(structure)} handle={handle} width={previewWidth} backgrounds={backgrounds} structure={structure} />
+              <SlidePreview key={seed} spec={varySpec(spec, seed)} index={examplePageOf(structure)} handle={handle} width={previewWidth} backgrounds={backgrounds} structure={structure} character={character} />
             ))}
           </div>
         </div>

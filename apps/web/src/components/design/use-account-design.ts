@@ -8,6 +8,12 @@ import {
   addDesignReference,
   analyzeAccountDesign,
   analyzeAccountStructure,
+  applyDesignTemplate,
+  createDesignTemplate,
+  deleteDesignTemplate,
+  renameDesignTemplate,
+  saveAccountCharacter,
+  type CharacterSetting,
   deleteDesignReference,
   designBackgroundUrl,
   designReferenceUrl,
@@ -26,7 +32,7 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-export type DesignBusy = "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
+export type DesignBusy = "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
 
 /** A saved reference screenshot and the page of the carousel it shows (null = not said). */
 export type SavedReference = { name: string; page: number | null; url: string };
@@ -252,6 +258,19 @@ export function useAccountDesign(accountId: string) {
     },
     /** Save the guideline and reference note only. */
     saveNotes: async () => (await run("save", () => saveAccountDesignNotes(accountId, { guideline, referenceNote }), "ガイドラインを保存しました", "保存に失敗しました")) !== null,
+    /** Create a template (a copy of the live design, or a new one from the references and this form) without changing the live design. */
+    createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; structure?: readonly SlideRole[] }) =>
+      (await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした")) !== null,
+    /** Set or clear the account's fixed character. */
+    saveCharacter: async (character: CharacterSetting) =>
+      (await run("character", () => saveAccountCharacter(accountId, character), "キャラクターを保存しました。以降の投稿に反映されます", "キャラクターを保存できませんでした")) !== null,
+    /** Make a template live. The look it replaces is kept as a template. */
+    applyTemplate: async (templateId: string) =>
+      (await run("template", () => applyDesignTemplate(accountId, templateId), "テンプレートを適用しました。以降の投稿に反映されます", "テンプレートを適用できませんでした")) !== null,
+    renameTemplate: async (templateId: string, name: string) =>
+      (await run("template", () => renameDesignTemplate(accountId, templateId, name), "名前を変更しました", "名前を変更できませんでした")) !== null,
+    deleteTemplate: async (templateId: string) =>
+      (await run("template", () => deleteDesignTemplate(accountId, templateId), "テンプレートを削除しました", "テンプレートを削除できませんでした")) !== null,
     /** Infer the page structure from the screenshots. */
     analyzeStructure: async (screenshots: readonly string[]) =>
       (await run("structure", () => analyzeAccountStructure(accountId, [...screenshots]), "スライド構成を推定しました。必要なら調整してください", "構成を推定できませんでした")) !== null,
