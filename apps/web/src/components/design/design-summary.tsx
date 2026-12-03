@@ -174,7 +174,7 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
           );
         })}
       </div>
-      {spec.layout.variety !== "none" ? (
+      {!aiOn && spec.layout.variety !== "none" ? (
         <div className="stack gap-8">
           <span className="muted small">投稿ごとの変化の例(同じデザインから、色・配置・背景を少しずつ変えます)</span>
           <div className="row gap-12" style={{ flexWrap: "wrap" }}>

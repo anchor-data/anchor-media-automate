@@ -232,7 +232,8 @@ export function useAccountDesign(accountId: string) {
       const next = await run("analyze", () => analyzeAccountDesign(accountId, { screenshots: [...screenshots], screenshotPages: [...screenshotPages], guideline, referenceNote }), "デザインを作成しました。以降の投稿に反映されます", "デザインを作成できませんでした");
       if (!next) return false;
       await loadReferences();
-      if (backgroundsEnabled) await generateBackgrounds(uniqueRoles(next.structure));
+      // With the AI design mode on, pages are drawn whole, so background artwork is not needed.
+      if (backgroundsEnabled && !next.aiMode.enabled) await generateBackgrounds(uniqueRoles(next.structure));
       if (next.aiMode.enabled) await drawAiSamples("live");
       return true;
     },

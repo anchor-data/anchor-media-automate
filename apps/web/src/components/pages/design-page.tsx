@@ -62,7 +62,7 @@ export function DesignPage() {
                 {activeTemplate ? <span className="muted small"> — テンプレート「{activeTemplate.name}」を適用中</span> : null}
               </h3>
               <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={liveAiSamplesFor(design, state.aiSamples)} onDrawAiSamples={() => state.drawAiSamples("live", samplePagesFor(design.structure, state.referenceUrls))} busy={busy === "ai-samples"} />
-              {state.backgroundsEnabled ? (
+              {state.backgroundsEnabled && !design.aiMode.enabled ? (
                 <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
                   <button className="btn outline sm" disabled={!apiReady || busy !== null || !design.hasDesign} onClick={() => void state.regenerateBackgrounds()}>
                     {busy === "backgrounds" ? "背景を作成中…" : state.backgroundCount > 0 ? "背景アートを作り直す" : "背景アートを作成"}
