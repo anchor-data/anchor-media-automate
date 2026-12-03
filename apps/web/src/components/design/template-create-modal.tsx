@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Icon } from "../icon";
 import { Modal } from "../modals/modal";
 import { ROLE_LABEL } from "../../lib/slides";
+import { AiModeSettings } from "./ai-mode-settings";
 import { PageSelect } from "./screenshot-picker";
 import { StructureBoard, type BoardRow } from "./structure-board";
 import { structureIssues } from "./structure-issues";
@@ -145,6 +146,14 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
               ) : null}
             </div>
           </>
+        ) : null}
+        {design ? (
+          <div className="stack gap-4">
+            <AiModeSettings aiMode={design.aiMode} disabled={working || !apiReady} onSave={state.saveAiMode} />
+            <p className="muted small" style={{ margin: 0 }}>
+              {design.aiMode.enabled ? "オンのため、作成後にこのテンプレートの表紙をAIが描きます(絵文字・イラストの設定も反映)。仕上がりを見てから適用できます。" : "オンにすると、作成後にAIが表紙を描くので、仕上がりを想像しやすくなります。"}
+            </p>
+          </div>
         ) : null}
         <p className="muted small" style={{ margin: 0 }}>作成しても、いま使っているデザインは変わりません。気に入ったら一覧で「適用」、不要なら削除できます。</p>
       </div>

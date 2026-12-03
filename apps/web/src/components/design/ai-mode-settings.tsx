@@ -25,8 +25,8 @@ export function AiModeSettings({ aiMode, disabled, onSave }: AiModeSettingsProps
         オンにすると、テンプレートの見本も投稿も、各ページを画像生成モデルが丸ごと描きます(文字込み)。参考画像の雰囲気にいちばん近くなりますが、文字は画像に焼き込まれるため Canva では直せません。直したいときは、エディタで文章を変えて反映すると、変えたページだけ描き直します。
       </p>
       <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
-        <span className="small">AIデザインモード:</span>
-        <button className={`chip-btn${on ? " active" : ""}`} disabled={disabled} aria-pressed={on} onClick={() => void onSave({ ...aiMode, enabled: !on })}>
+        <span className="small">AIデザインモード(オンにすると絵文字とAIイラストも一緒にオンになります):</span>
+        <button className={`chip-btn${on ? " active" : ""}`} disabled={disabled} aria-pressed={on} onClick={() => void onSave(on ? { ...aiMode, enabled: false } : { ...aiMode, enabled: true, ...(aiMode.emoji || aiMode.illustrations ? {} : { emoji: true, illustrations: true }) })}>
           {on ? "オン(クリックでオフ)" : "オフ(クリックでオン)"}
         </button>
       </div>
