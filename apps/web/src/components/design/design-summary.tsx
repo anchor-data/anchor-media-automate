@@ -169,6 +169,7 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
                   <SlidePreview spec={spec} index={page} handle={handle} width={previewWidth} backgrounds={backgrounds} structure={structure} character={character} />
                 )}
               </div>
+              {aiOn && !aiSamples[page] ? <span className="muted small">通常のプレビュー(このページはまだAIで描いていません)</span> : null}
             </div>
           );
         })}

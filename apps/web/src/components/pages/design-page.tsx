@@ -7,7 +7,7 @@ import { useWorkspace } from "../workspace-context";
 import { liveAiSamplesFor } from "../design/active-template";
 import { AiModeSettings } from "../design/ai-mode-settings";
 import { CharacterSettings } from "../design/character-settings";
-import { DesignSummary } from "../design/design-summary";
+import { DesignSummary, samplePagesFor } from "../design/design-summary";
 import { TemplateCreateModal } from "../design/template-create-modal";
 import { TemplateManager } from "../design/template-manager";
 import { useAccountDesign } from "../design/use-account-design";
@@ -61,7 +61,7 @@ export function DesignPage() {
                 いま使っているデザイン
                 {activeTemplate ? <span className="muted small"> — テンプレート「{activeTemplate.name}」を適用中</span> : null}
               </h3>
-              <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={liveAiSamplesFor(design, state.aiSamples)} onDrawAiSamples={() => state.drawAiSamples("live")} busy={busy === "ai-samples"} />
+              <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={liveAiSamplesFor(design, state.aiSamples)} onDrawAiSamples={() => state.drawAiSamples("live", samplePagesFor(design.structure, state.referenceUrls))} busy={busy === "ai-samples"} />
               {state.backgroundsEnabled ? (
                 <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
                   <button className="btn outline sm" disabled={!apiReady || busy !== null || !design.hasDesign} onClick={() => void state.regenerateBackgrounds()}>
