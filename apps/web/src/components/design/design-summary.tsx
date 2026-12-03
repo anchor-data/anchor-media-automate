@@ -13,7 +13,7 @@ import { AiSampleImage } from "./ai-sample-image";
 import type { BackgroundUrls, SavedReference } from "./use-account-design";
 
 /** The pages to show: cover, first point and closing page, plus every page a reference was assigned to. */
-function samplePagesFor(structure: readonly SlideRole[], references: readonly SavedReference[]): number[] {
+export function samplePagesFor(structure: readonly SlideRole[], references: readonly SavedReference[]): number[] {
   const defaults = [1, structure.indexOf("point") + 1, structure.length].filter((page) => page >= 1);
   const referenced = references.map((reference) => reference.page).filter((page): page is number => page !== null && page <= structure.length);
   return [...new Set([...defaults, ...referenced])].sort((a, b) => a - b);

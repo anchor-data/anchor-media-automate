@@ -43,7 +43,7 @@ export function DesignPage() {
               busy={busy !== null}
               backgrounds={state.backgrounds}
               aiSamples={state.aiSamples}
-              onDrawSample={(templateId) => state.drawAiSamples(templateId, [1])}
+              onDrawSample={(templateId) => state.drawAiSamples(templateId)}
               onNew={() => setCreating(true)}
               onApply={async (templateId) => {
                 const applied = await state.applyTemplate(templateId);

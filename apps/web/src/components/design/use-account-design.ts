@@ -319,9 +319,9 @@ export function useAccountDesign(accountId: string) {
       const known = new Set(design?.templates.map((template) => template.id));
       const next = await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした");
       if (!next) return false;
-      // With the AI design mode on, the template is shown as a page the image model drew (its cover).
+      // With the AI design mode on, the template is shown as pages the image model drew (cover, first point, closing page).
       const created = next.templates.find((template) => !known.has(template.id));
-      if (next.aiMode.enabled && created) await drawAiSamples(created.id, [1]);
+      if (next.aiMode.enabled && created) await drawAiSamples(created.id);
       return true;
     },
     /** Turn the AI design mode on or off. */

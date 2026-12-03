@@ -1,10 +1,11 @@
 "use client";
 
 import { designSpecSchema, ensureReadable } from "@ama/renderer/src/spec";
+import { useState } from "react";
 import { Icon } from "../icon";
 import type { AccountDesignView, DesignTemplateView } from "../../lib/api";
 import { AiSampleImage } from "./ai-sample-image";
-import { SlidePreview } from "./design-summary";
+import { SlidePreview, samplePagesFor } from "./design-summary";
 import type { AiSampleUrls, BackgroundUrls } from "./use-account-design";
 
 const TEMPLATE_LIMIT = 12;
@@ -31,6 +32,9 @@ function specOf(template: DesignTemplateView) {
 /** Saved designs of the account: create one, look at it, apply it (the replaced look is kept) or delete it. */
 export function TemplateManager({ design, handle, busy, backgrounds, aiSamples = {}, onDrawSample, onNew, onApply, onRename, onDelete }: TemplateManagerProps) {
   const full = design.templates.length >= TEMPLATE_LIMIT;
+  // Templates whose sample pages (cover, first point, closing page) are all shown, not just the cover.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => setExpanded((current) => (current.has(id) ? new Set([...current].filter((item) => item !== id)) : new Set([...current, id])));
   const rename = async (template: DesignTemplateView) => {
     const next = window.prompt("テンプレート名", template.name)?.trim();
     if (next && next !== template.name) await onRename(template.id, next);
@@ -54,17 +58,25 @@ export function TemplateManager({ design, handle, busy, backgrounds, aiSamples =
             const active = template.id === design.activeTemplateId;
             const aiOn = design.aiMode.enabled;
             const aiCover = aiOn ? aiSamples[template.id]?.[1] : undefined;
+            const open = expanded.has(template.id);
+            const pages = open ? samplePagesFor(template.structure, []) : [1];
             return (
-              <div key={template.id} className="stack gap-4" style={{ width: 150 }}>
-                {aiCover ? (
-                  <AiSampleImage src={aiCover} width={150} label={`${template.name}のAIサンプル`} />
-                ) : (
-                  <SlidePreview spec={specOf(template)} index={1} handle={handle} width={150} backgrounds={backgrounds} structure={template.structure} />
-                )}
+              <div key={template.id} className="stack gap-4" style={{ width: open ? "auto" : 150, maxWidth: open ? 500 : 150 }}>
+                <div className="row gap-8" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
+                  {pages.map((page) => {
+                    const ai = aiOn ? aiSamples[template.id]?.[page] : undefined;
+                    return ai ? (
+                      <AiSampleImage key={page} src={ai} width={150} label={`${template.name}の${page}ページ目(AI)`} />
+                    ) : (
+                      <SlidePreview key={page} spec={specOf(template)} index={page} handle={handle} width={150} backgrounds={backgrounds} structure={template.structure} />
+                    );
+                  })}
+                </div>
+                <button className="btn outline sm" onClick={() => toggle(template.id)}>{open ? "表紙だけ表示" : "全ページを見る"}</button>
                 <strong className="small">{template.name}{active ? " (適用中)" : ""}</strong>
                 {aiOn && onDrawSample ? (
                   <button className="btn outline sm" disabled={busy} onClick={() => void onDrawSample(template.id)}>
-                    {aiCover ? "AIで描き直す" : "AIで見本を描く"}
+                    {aiCover ? "AIで描き直す(全ページ)" : "AIで見本を描く(全ページ)"}
                   </button>
                 ) : null}
                 <div className="row gap-4">
