@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAiPagePrompt, expectedTexts, missingTexts, normalizeForMatch, pageTexts, parseAiPageFile, readPageText, textCoverage } from "../ai-page";
+import { buildAiPagePrompt, expectedTexts, missingTexts, normalizeForMatch, pageTexts, parseAiPageFile, pickTemplatePage, readPageText, textCoverage } from "../ai-page";
 import { DEFAULT_DESIGN_SPEC } from "../spec";
 
 const structure = ["cover", "empathy", "point", "cta"] as const;
@@ -125,5 +125,40 @@ describe("parseAiPageFile", () => {
     for (const name of ["", "x-0a1b.png", "3-0a1b.jpg", "../3-0a1b2c3d.png", "3-0a1b2c3d.png/x", "0-0a1b2c3d.png"]) {
       expect(parseAiPageFile(name)).toBeNull();
     }
+  });
+});
+
+describe("approved template page", () => {
+  const base = { role: "point" as const, page: 4, total: 6, spec: DEFAULT_DESIGN_SPEC, styleReferences: 1, hasCharacter: false, hasPicture: false };
+  const texts = pageTexts(["cover", "empathy", "point", "point", "cta"], 4, { s4_num: "2", s4_head: "軸を決める", s4_body: "価値観を3つに絞る。" });
+
+  it("says nothing about a template page unless one is attached", () => {
+    expect(buildAiPagePrompt({ ...base, texts })).not.toContain("APPROVED TEMPLATE");
+  });
+
+  it("makes the first image the approved page: keep the design, change only the copy", () => {
+    const prompt = buildAiPagePrompt({ ...base, texts, approvedTemplate: true });
+    expect(prompt).toContain("The FIRST attached image is the APPROVED TEMPLATE PAGE");
+    expect(prompt).toContain("only the text");
+    expect(prompt).toContain("placeholder");
+    expect(prompt).toContain("The next 1 attached image(s) are STYLE REFERENCES");
+  });
+});
+
+describe("pickTemplatePage", () => {
+  const structure = ["cover", "empathy", "point", "point", "pick", "cta"] as const;
+
+  it("takes the same page when it was drawn", () => {
+    expect(pickTemplatePage([1, 3, 6], structure, 3)).toBe(3);
+  });
+
+  it("falls back to a drawn page of the same kind, the nearest first", () => {
+    expect(pickTemplatePage([1, 3, 6], structure, 4)).toBe(3);
+    expect(pickTemplatePage([1, 4, 6], structure, 3)).toBe(4);
+  });
+
+  it("is null when no page of that kind was drawn", () => {
+    expect(pickTemplatePage([1, 6], structure, 2)).toBeNull();
+    expect(pickTemplatePage([], structure, 1)).toBeNull();
   });
 });

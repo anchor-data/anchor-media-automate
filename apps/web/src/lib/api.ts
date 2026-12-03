@@ -261,6 +261,8 @@ export type AiModeSetting = {
   emoji: boolean;
   /** Content pages get a related AI-generated illustration. */
   illustrations: boolean;
+  /** Post pages are drawn from the approved template's sample pages (same design, new copy). */
+  fromTemplate: boolean;
 };
 
 /** A sample page picture drawn by the AI design mode: `scope` is `live` or a template id. */

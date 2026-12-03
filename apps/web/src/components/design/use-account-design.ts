@@ -232,7 +232,8 @@ export function useAccountDesign(accountId: string) {
       const next = await run("analyze", () => analyzeAccountDesign(accountId, { screenshots: [...screenshots], screenshotPages: [...screenshotPages], guideline, referenceNote }), "デザインを作成しました。以降の投稿に反映されます", "デザインを作成できませんでした");
       if (!next) return false;
       await loadReferences();
-      if (backgroundsEnabled) await generateBackgrounds(uniqueRoles(next.structure));
+      // With the AI design mode on, pages are drawn whole, so background artwork is not needed.
+      if (backgroundsEnabled && !next.aiMode.enabled) await generateBackgrounds(uniqueRoles(next.structure));
       if (next.aiMode.enabled) await drawAiSamples("live");
       return true;
     },
@@ -319,9 +320,9 @@ export function useAccountDesign(accountId: string) {
       const known = new Set(design?.templates.map((template) => template.id));
       const next = await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした");
       if (!next) return false;
-      // With the AI design mode on, the template is shown as a page the image model drew (its cover).
+      // With the AI design mode on, the template is shown as pages the image model drew (cover, first point, closing page).
       const created = next.templates.find((template) => !known.has(template.id));
-      if (next.aiMode.enabled && created) await drawAiSamples(created.id, [1]);
+      if (next.aiMode.enabled && created) await drawAiSamples(created.id);
       return true;
     },
     /** Turn the AI design mode on or off. */
@@ -331,8 +332,12 @@ export function useAccountDesign(accountId: string) {
     saveCharacter: async (character: CharacterSetting) =>
       (await run("character", () => saveAccountCharacter(accountId, character), "キャラクターを保存しました。以降の投稿に反映されます", "キャラクターを保存できませんでした")) !== null,
     /** Make a template live. The look it replaces is kept as a template. */
-    applyTemplate: async (templateId: string) =>
-      (await run("template", () => applyDesignTemplate(accountId, templateId), "テンプレートを適用しました。以降の投稿に反映されます", "テンプレートを適用できませんでした")) !== null,
+    applyTemplate: async (templateId: string) => {
+      const next = await run("template", () => applyDesignTemplate(accountId, templateId), "テンプレートを適用しました。以降の投稿に反映されます", "テンプレートを適用できませんでした");
+      // The live design now shows the applied template's AI samples (the API moved them over).
+      if (next) await loadAiSamples();
+      return next !== null;
+    },
     renameTemplate: async (templateId: string, name: string) =>
       (await run("template", () => renameDesignTemplate(accountId, templateId, name), "名前を変更しました", "名前を変更できませんでした")) !== null,
     deleteTemplate: async (templateId: string) =>

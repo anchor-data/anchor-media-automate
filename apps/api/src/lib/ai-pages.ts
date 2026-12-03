@@ -7,12 +7,15 @@ import {
   expectedTexts,
   missingTexts,
   pageTexts,
+  parseAiPageFile,
+  pickTemplatePage,
   readPageText,
   type DesignSpec
 } from "@ama/renderer";
 import { roleOf, type Account, type AiPage, type SlideImage, type SlideRole } from "@ama/shared";
 import { loadDesignReferenceFiles } from "./design-references";
 import { imageAssetKey } from "./image-assets";
+import { LIVE_SCOPE, sampleFolder } from "./sample-keys";
 
 /**
  * AI design mode, server side: draw each page of a post as one picture with the image model, read it
@@ -62,6 +65,11 @@ export interface AiPagesInput {
   previous: readonly AiPage[];
   /** Draw only these 1-based pages (default: all). Pictures of other pages are left alone. */
   onlyPages?: readonly number[];
+  /**
+   * Make each page from the approved template: the live design's sample picture of that page is attached
+   * first, so the page keeps its design and only the copy changes. Off for the samples themselves.
+   */
+  fromTemplate?: boolean;
 }
 
 export interface AiPagesResult {
@@ -142,6 +150,20 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
   const warnings: string[] = [];
   const results = new Map<number, { aiPage: AiPage; picture: string; costUsd: number }>();
 
+  // The approved template pages (the live design's AI samples), when posts are made from them.
+  const templatePages: Array<{ page: number; key: string; hash: string }> =
+    input.fromTemplate && design?.aiMode.fromTemplate
+      ? await input.bucket
+          .list({ prefix: sampleFolder(account.id, LIVE_SCOPE) })
+          .then((listed) =>
+            listed.objects.flatMap((object) => {
+              const parsed = parseAiPageFile(object.key.slice(sampleFolder(account.id, LIVE_SCOPE).length));
+              return parsed ? [{ page: parsed.page, key: object.key, hash: parsed.hash }] : [];
+            })
+          )
+          .catch(() => [])
+      : [];
+
   const pages = structure.map((role, index) => ({ role, page: index + 1 })).filter(({ page }) => !input.onlyPages || input.onlyPages.includes(page));
   const work = async ({ role, page }: { role: SlideRole; page: number }): Promise<void> => {
     const texts = pageTexts(structure, page, input.fields);
@@ -149,7 +171,10 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
     const characterId = character?.assetId && character.roles.includes(role) ? character.assetId : null;
     const slotImage = input.images.find((image) => image.slot === `s${page}_image`);
     const pictureId = slotImage && slotImage.assetId !== characterId ? slotImage.assetId : null;
-    const styles = pickStyleReferences(styleFiles, structure, page);
+    const templatePage = pickTemplatePage(templatePages.map((entry) => entry.page), structure, page);
+    const template = templatePage === null ? null : templatePages.find((entry) => entry.page === templatePage) ?? null;
+    // With an approved template page attached, one style reference is enough.
+    const styles = pickStyleReferences(styleFiles, structure, page).slice(0, template ? 1 : MAX_STYLE_REFERENCES);
     const hash = fingerprint({
       texts,
       role,
@@ -158,6 +183,7 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
       characterId,
       pictureId,
       styles: styles.map((file) => file.name),
+      template: template ? `${template.page}-${template.hash}` : null,
       look: [input.spec.theme, input.spec.type, input.spec.layout],
       guideline: design?.guideline ?? ""
     });
@@ -169,9 +195,15 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
       return;
     }
 
+    const templateObject = template ? await input.bucket.get(template.key).catch(() => null) : null;
+    const templateRef: ReferenceImage | null = templateObject
+      ? { bytes: new Uint8Array(await templateObject.arrayBuffer()), contentType: templateObject.httpMetadata?.contentType ?? "image/png", name: "template.png" }
+      : null;
     const references: ReferenceImage[] = styles.map((file) => ({ bytes: file.bytes, contentType: file.contentType, name: file.name }));
     const characterRef = characterId ? await assetReference(input.repo, input.bucket, characterId, "character.png") : null;
     const pictureRef = pictureId ? await assetReference(input.repo, input.bucket, pictureId, "picture.png") : null;
+    // The approved template page goes first: the prompt calls the first image the template.
+    if (templateRef) references.unshift(templateRef);
     if (characterRef) references.push(characterRef);
     if (pictureRef) references.push(pictureRef);
 
@@ -186,6 +218,7 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
         guideline: design?.guideline,
         summary: design?.summary,
         styleReferences: styles.length,
+        approvedTemplate: templateRef !== null,
         hasCharacter: characterRef !== null,
         hasPicture: pictureRef !== null,
         handle: account.instagramHandle,

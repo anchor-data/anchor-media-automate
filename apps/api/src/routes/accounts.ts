@@ -50,6 +50,7 @@ import {
 import { imageAssetKey } from "../lib/image-assets";
 import {
   LIVE_SCOPE,
+  copyAiSamples,
   deleteAiSamples,
   generateAiSamples,
   isSampleFileName,
@@ -444,9 +445,24 @@ async function changeTemplates(
 }
 
 /** Make a template the live design (the look it replaces is kept as a template). */
-accountRoutes.post("/accounts/:id/design/templates/:templateId/apply", (c) =>
-  changeTemplates(c, (design, now) => applyTemplate(design, c.req.param("templateId"), crypto.randomUUID(), now))
-);
+accountRoutes.post("/accounts/:id/design/templates/:templateId/apply", async (c) => {
+  const backupId = crypto.randomUUID();
+  let backedUp = false;
+  const response = await changeTemplates(c, (design, now) => {
+    const next = applyTemplate(design, c.req.param("templateId"), backupId, now);
+    backedUp = next?.templates.some((template) => template.id === backupId) ?? false;
+    return next;
+  });
+  const bucket = c.env.IMAGE_ASSETS;
+  if (response.ok && bucket) {
+    // The AI samples follow the design: the replaced look keeps its pictures in its backup template,
+    // and the live design shows the pictures of the template that is now in use.
+    const accountId = c.req.param("id");
+    if (backedUp) await copyAiSamples(bucket, accountId, LIVE_SCOPE, backupId).catch(() => undefined);
+    await copyAiSamples(bucket, accountId, c.req.param("templateId"), LIVE_SCOPE).catch(() => undefined);
+  }
+  return response;
+});
 
 accountRoutes.patch("/accounts/:id/design/templates/:templateId", async (c) => {
   const parsed = z.object({ name: templateNameSchema }).safeParse(await c.req.json().catch(() => null));

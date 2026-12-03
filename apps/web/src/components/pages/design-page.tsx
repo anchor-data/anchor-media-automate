@@ -4,9 +4,10 @@ import { useState } from "react";
 import { imageAssetFileUrl } from "../../lib/api";
 import { PageTopbar } from "../ui/page";
 import { useWorkspace } from "../workspace-context";
+import { liveAiSamplesFor } from "../design/active-template";
 import { AiModeSettings } from "../design/ai-mode-settings";
 import { CharacterSettings } from "../design/character-settings";
-import { DesignSummary } from "../design/design-summary";
+import { DesignSummary, samplePagesFor } from "../design/design-summary";
 import { TemplateCreateModal } from "../design/template-create-modal";
 import { TemplateManager } from "../design/template-manager";
 import { useAccountDesign } from "../design/use-account-design";
@@ -20,6 +21,7 @@ export function DesignPage() {
   const { design, busy } = state;
   const [creating, setCreating] = useState(false);
   const handle = account?.handle ?? "@account";
+  const activeTemplate = design?.templates.find((template) => template.id === design.activeTemplateId);
   const characterSetting = design?.character;
   const characterSrc = useDataUrl(characterSetting?.assetId ? imageAssetFileUrl(characterSetting.assetId) : null);
   const character =
@@ -41,18 +43,26 @@ export function DesignPage() {
               busy={busy !== null}
               backgrounds={state.backgrounds}
               aiSamples={state.aiSamples}
-              onDrawSample={(templateId) => state.drawAiSamples(templateId, [1])}
+              onDrawSample={(templateId) => state.drawAiSamples(templateId)}
               onNew={() => setCreating(true)}
-              onApply={state.applyTemplate}
+              onApply={async (templateId) => {
+                const applied = await state.applyTemplate(templateId);
+                // Show the design now in use, where the applied template appears.
+                if (applied) requestAnimationFrame(() => document.getElementById("current-design")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+                return applied;
+              }}
               onRename={state.renameTemplate}
               onDelete={state.deleteTemplate}
             />
             <AiModeSettings aiMode={design.aiMode} disabled={busy !== null || !apiReady} onSave={state.saveAiMode} />
             <CharacterSettings accountId={activeAccountId} character={design.character} disabled={busy !== null || !apiReady} onSave={state.saveCharacter} />
-            <div className="stack gap-12">
-              <h3 className="pane-title" style={{ margin: 0 }}>いま使っているデザイン</h3>
-              <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={state.aiSamples.live} onDrawAiSamples={() => state.drawAiSamples("live")} busy={busy === "ai-samples"} />
-              {state.backgroundsEnabled ? (
+            <div className="stack gap-12" id="current-design">
+              <h3 className="pane-title" style={{ margin: 0 }}>
+                いま使っているデザイン
+                {activeTemplate ? <span className="muted small"> — テンプレート「{activeTemplate.name}」を適用中</span> : null}
+              </h3>
+              <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={liveAiSamplesFor(design, state.aiSamples)} onDrawAiSamples={() => state.drawAiSamples("live", samplePagesFor(design.structure, state.referenceUrls))} busy={busy === "ai-samples"} />
+              {state.backgroundsEnabled && !design.aiMode.enabled ? (
                 <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
                   <button className="btn outline sm" disabled={!apiReady || busy !== null || !design.hasDesign} onClick={() => void state.regenerateBackgrounds()}>
                     {busy === "backgrounds" ? "背景を作成中…" : state.backgroundCount > 0 ? "背景アートを作り直す" : "背景アートを作成"}

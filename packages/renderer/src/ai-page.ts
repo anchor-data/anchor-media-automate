@@ -20,6 +20,17 @@ export function parseAiPageFile(name: string): { page: number; hash: string } | 
   return match && page >= 1 ? { page, hash: match[2]! } : null;
 }
 
+/**
+ * Which drawn page of the approved template a post page is made from: the same page number when it
+ * was drawn (and is the same kind of page), otherwise the nearest drawn page of the same kind.
+ */
+export function pickTemplatePage(drawn: readonly number[], structure: readonly SlideRole[], page: number): number | null {
+  const role = roleOf(structure, page);
+  const sameKind = drawn.filter((candidate) => roleOf(structure, candidate) === role);
+  if (sameKind.length === 0) return null;
+  return [...sameKind].sort((a, b) => Math.abs(a - page) - Math.abs(b - page) || a - b)[0]!;
+}
+
 export interface AiPageText {
   /** Field name within the page (`head`, `body`...). */
   name: string;
@@ -112,6 +123,8 @@ export interface AiPagePromptInput {
   fix?: readonly string[];
   /** Account handle, drawn small in the footer when given. */
   handle?: string;
+  /** The first attached image is the approved template page this page is made from (the style references follow it). */
+  approvedTemplate?: boolean;
   /** The emoji option: draw the emoji that are in the copy as colorful emoji. */
   emoji?: boolean;
   /** The illustrations option: add an original, related illustration (unless a picture was chosen for the page). */
@@ -134,7 +147,12 @@ export function buildAiPagePrompt(input: AiPagePromptInput): string {
   const { spec, role } = input;
   const colors = [spec.theme.bg, spec.theme.card, spec.theme.primary, spec.theme.accent, spec.theme.bar].join(", ");
   const attached = [
-    `The first ${input.styleReferences} attached image(s) are STYLE REFERENCES (the look to follow).`,
+    input.approvedTemplate
+      ? "The FIRST attached image is the APPROVED TEMPLATE PAGE: the owner already approved its design. Draw this page as the same design: keep its layout, frame, colors, typography, text effects, decoration, illustration style and character exactly, and change only the text to the copy below (and the picture to fit the new message). Its words are placeholder text: never reuse them. Do not redesign anything."
+      : "",
+    input.styleReferences > 0
+      ? `${input.approvedTemplate ? "The next" : "The first"} ${input.styleReferences} attached image(s) are STYLE REFERENCES (the look to follow).`
+      : "",
     input.hasCharacter ? "The next attached image is the account's FIXED CHARACTER: draw exactly this character (same face, hair, outfit, colors) once on the page, in a place that does not cover text." : "",
     input.hasPicture ? "The last attached image is a PICTURE chosen for this page: use it as the page's illustration, keeping it recognizable." : ""
   ].filter(Boolean);

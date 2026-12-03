@@ -2,6 +2,9 @@ import type { Repository } from "@ama/db";
 import { designSpecSchema, ensureReadable, parseAiPageFile } from "@ama/renderer";
 import { sampleFieldsFor, type Account, type AiPage, type SlideRole } from "@ama/shared";
 import { ensureAiPages } from "./ai-pages";
+import { LIVE_SCOPE, sampleFolder } from "./sample-keys";
+
+export { LIVE_SCOPE };
 
 /**
  * AI design mode samples: pictures of a design's sample pages, drawn by the image model so the owner
@@ -10,11 +13,10 @@ import { ensureAiPages } from "./ai-pages";
  * page and fingerprint, so a sample whose look did not change is kept instead of drawn again.
  */
 
-export const LIVE_SCOPE = "live";
 const SCOPE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const isSampleScope = (value: string): boolean => SCOPE_PATTERN.test(value);
 
-const folder = (accountId: string, scope: string): string => `ai-pages/sample/${accountId}/${scope}/`;
+const folder = sampleFolder;
 export const sampleKey = (accountId: string, scope: string, name: string): string => `${folder(accountId, scope)}${name}`;
 export const isSampleFileName = (name: string): boolean => parseAiPageFile(name) !== null;
 
@@ -35,6 +37,26 @@ export async function listAiSamples(bucket: R2Bucket, accountId: string): Promis
 export async function deleteAiSamples(bucket: R2Bucket, accountId: string, scope: string): Promise<void> {
   const listed = await bucket.list({ prefix: folder(accountId, scope) });
   if (listed.objects.length > 0) await bucket.delete(listed.objects.map((object) => object.key));
+}
+
+/**
+ * Make the sample set of `to` a copy of the one of `from` (what `to` had before is removed, so it never
+ * keeps pictures of another design). Used when a template becomes the live design, and when the live
+ * design is kept as a template.
+ */
+export async function copyAiSamples(bucket: R2Bucket, accountId: string, from: string, to: string): Promise<void> {
+  const source = folder(accountId, from);
+  const listed = await bucket.list({ prefix: source });
+  const files = await Promise.all(
+    listed.objects.map(async (object) => {
+      const stored = await bucket.get(object.key);
+      return stored ? { name: object.key.slice(source.length), bytes: await stored.arrayBuffer(), httpMetadata: stored.httpMetadata } : null;
+    })
+  );
+  await deleteAiSamples(bucket, accountId, to);
+  await Promise.all(
+    files.flatMap((file) => (file && isSampleFileName(file.name) ? [bucket.put(sampleKey(accountId, to, file.name), file.bytes, { httpMetadata: file.httpMetadata })] : []))
+  );
 }
 
 /** The pages a sample set shows: the cover, the first point page and the closing page. */

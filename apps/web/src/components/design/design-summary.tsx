@@ -13,7 +13,7 @@ import { AiSampleImage } from "./ai-sample-image";
 import type { BackgroundUrls, SavedReference } from "./use-account-design";
 
 /** The pages to show: cover, first point and closing page, plus every page a reference was assigned to. */
-function samplePagesFor(structure: readonly SlideRole[], references: readonly SavedReference[]): number[] {
+export function samplePagesFor(structure: readonly SlideRole[], references: readonly SavedReference[]): number[] {
   const defaults = [1, structure.indexOf("point") + 1, structure.length].filter((page) => page >= 1);
   const referenced = references.map((reference) => reference.page).filter((page): page is number => page !== null && page <= structure.length);
   return [...new Set([...defaults, ...referenced])].sort((a, b) => a - b);
@@ -169,11 +169,12 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
                   <SlidePreview spec={spec} index={page} handle={handle} width={previewWidth} backgrounds={backgrounds} structure={structure} character={character} />
                 )}
               </div>
+              {aiOn && !aiSamples[page] ? <span className="muted small">通常のプレビュー(このページはまだAIで描いていません)</span> : null}
             </div>
           );
         })}
       </div>
-      {spec.layout.variety !== "none" ? (
+      {!aiOn && spec.layout.variety !== "none" ? (
         <div className="stack gap-8">
           <span className="muted small">投稿ごとの変化の例(同じデザインから、色・配置・背景を少しずつ変えます)</span>
           <div className="row gap-12" style={{ flexWrap: "wrap" }}>
