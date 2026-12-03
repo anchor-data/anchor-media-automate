@@ -4,6 +4,7 @@ import { useState } from "react";
 import { imageAssetFileUrl } from "../../lib/api";
 import { PageTopbar } from "../ui/page";
 import { useWorkspace } from "../workspace-context";
+import { liveAiSamplesFor } from "../design/active-template";
 import { AiModeSettings } from "../design/ai-mode-settings";
 import { CharacterSettings } from "../design/character-settings";
 import { DesignSummary } from "../design/design-summary";
@@ -60,7 +61,7 @@ export function DesignPage() {
                 いま使っているデザイン
                 {activeTemplate ? <span className="muted small"> — テンプレート「{activeTemplate.name}」を適用中</span> : null}
               </h3>
-              <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={state.aiSamples.live} onDrawAiSamples={() => state.drawAiSamples("live")} busy={busy === "ai-samples"} />
+              <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={liveAiSamplesFor(design, state.aiSamples)} onDrawAiSamples={() => state.drawAiSamples("live")} busy={busy === "ai-samples"} />
               {state.backgroundsEnabled ? (
                 <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
                   <button className="btn outline sm" disabled={!apiReady || busy !== null || !design.hasDesign} onClick={() => void state.regenerateBackgrounds()}>
