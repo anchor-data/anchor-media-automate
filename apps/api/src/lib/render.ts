@@ -90,7 +90,8 @@ export async function renderPost(
           fields: slides.slides,
           spec: design,
           images: extras.images,
-          previous: extras.aiPages
+          previous: extras.aiPages,
+          fromTemplate: true
         });
         pageImages = ai.pictures;
         for (const warning of ai.warnings) console.error(`ai design ${post.id}: ${warning}`);

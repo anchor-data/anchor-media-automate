@@ -3,11 +3,11 @@ import { aiModeSchema, sampleFieldsFor } from "@ama/shared";
 
 describe("aiModeSchema", () => {
   it("is off by default, with both creative options off", () => {
-    expect(aiModeSchema.parse({})).toEqual({ enabled: false, model: "gpt-image-2", quality: "medium", emoji: false, illustrations: false });
+    expect(aiModeSchema.parse({})).toEqual({ enabled: false, model: "gpt-image-2", quality: "medium", emoji: false, illustrations: false, fromTemplate: true });
   });
 
   it("keeps settings saved before the options existed", () => {
-    expect(aiModeSchema.parse({ enabled: true, model: "gpt-image-1.5", quality: "high" })).toMatchObject({ enabled: true, emoji: false, illustrations: false });
+    expect(aiModeSchema.parse({ enabled: true, model: "gpt-image-1.5", quality: "high" })).toMatchObject({ enabled: true, emoji: false, illustrations: false, fromTemplate: true });
   });
 });
 

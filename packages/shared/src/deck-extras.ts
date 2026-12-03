@@ -15,7 +15,9 @@ export const aiModeSchema = z.object({
   /** Posts get relevant emoji in their copy, and the pages draw them. */
   emoji: z.boolean().default(false),
   /** Posts get a related AI-generated illustration on their content pages, in the page picture. */
-  illustrations: z.boolean().default(false)
+  illustrations: z.boolean().default(false),
+  /** Post pages are drawn from the approved template's sample pages (same design, new copy) instead of from the references alone. */
+  fromTemplate: z.boolean().default(true)
 });
 export type AiMode = z.infer<typeof aiModeSchema>;
 

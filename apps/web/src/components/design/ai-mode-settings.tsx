@@ -47,6 +47,15 @@ export function AiModeSettings({ aiMode, disabled, onSave }: AiModeSettingsProps
           関連するAIイラストを入れる: {aiMode.illustrations ? "オン" : "オフ"}
         </button>
       </div>
+      <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap", opacity: on ? 1 : 0.5 }}>
+        <span className="muted small">投稿の作り方</span>
+        <button className={`chip-btn${on && aiMode.fromTemplate ? " active" : ""}`} disabled={optionsDisabled} aria-pressed={aiMode.fromTemplate} onClick={() => void onSave({ ...aiMode, fromTemplate: !aiMode.fromTemplate })}>
+          テンプレートの見本を元に描く: {aiMode.fromTemplate ? "オン" : "オフ"}
+        </button>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        テンプレートの見本を元に描く: 「いま使っているデザイン」のAI見本ページを手本にして、文章だけ差し替えた形で各ページを描きます(見本のないページは参考画像から描きます)。デザインのブレが減ります。
+      </p>
       <p className="muted small" style={{ margin: 0 }}>
         絵文字: 各ページの見出しに内容に合う絵文字を1つ付け、ページにも描きます。イラスト: 本文ページごとに内容に合うイラストをAIが生成して、ページに入れます(1枚ごとに画像代が加わります)。{on ? "" : " どちらもAIデザインモードがオンのときだけ使われます。"}
       </p>

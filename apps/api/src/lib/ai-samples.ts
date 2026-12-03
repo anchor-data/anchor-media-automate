@@ -2,6 +2,9 @@ import type { Repository } from "@ama/db";
 import { designSpecSchema, ensureReadable, parseAiPageFile } from "@ama/renderer";
 import { sampleFieldsFor, type Account, type AiPage, type SlideRole } from "@ama/shared";
 import { ensureAiPages } from "./ai-pages";
+import { LIVE_SCOPE, sampleFolder } from "./sample-keys";
+
+export { LIVE_SCOPE };
 
 /**
  * AI design mode samples: pictures of a design's sample pages, drawn by the image model so the owner
@@ -10,11 +13,10 @@ import { ensureAiPages } from "./ai-pages";
  * page and fingerprint, so a sample whose look did not change is kept instead of drawn again.
  */
 
-export const LIVE_SCOPE = "live";
 const SCOPE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const isSampleScope = (value: string): boolean => SCOPE_PATTERN.test(value);
 
-const folder = (accountId: string, scope: string): string => `ai-pages/sample/${accountId}/${scope}/`;
+const folder = sampleFolder;
 export const sampleKey = (accountId: string, scope: string, name: string): string => `${folder(accountId, scope)}${name}`;
 export const isSampleFileName = (name: string): boolean => parseAiPageFile(name) !== null;
 
