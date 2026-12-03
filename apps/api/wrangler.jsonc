@@ -22,6 +22,10 @@
       "bucket_name": "anchor-media-image-assets"
     }
   ],
+  "queues": {
+    "producers": [{ "binding": "GENERATION_QUEUE", "queue": "anchor-media-generation" }],
+    "consumers": [{ "queue": "anchor-media-generation", "max_batch_size": 1, "max_retries": 0 }]
+  },
   "triggers": {
     "crons": ["0 * * * *", "*/10 * * * *"]
   },
