@@ -13,6 +13,13 @@ export const AI_PAGE_SIZE = "1024x1280" as const;
 /** Fallback when the image API rejects the 4:5 size; the picture is then cropped to 4:5 when placed. */
 export const AI_PAGE_SIZE_FALLBACK = "1024x1536" as const;
 
+/** The page (1-based) and fingerprint of a stored page picture, from its file name `<page>-<hash>.png`; null for other names. */
+export function parseAiPageFile(name: string): { page: number; hash: string } | null {
+  const match = /^(\d{1,2})-([0-9a-f]{4,16})\.png$/.exec(name);
+  const page = match ? Number(match[1]) : 0;
+  return match && page >= 1 ? { page, hash: match[2]! } : null;
+}
+
 export interface AiPageText {
   /** Field name within the page (`head`, `body`...). */
   name: string;
@@ -39,11 +46,15 @@ export function expectedTexts(texts: readonly AiPageText[]): string[] {
   );
 }
 
-/** Comparable form of a text: NFKC, no spaces, no punctuation or marks that readers drop or vary. */
+/** Emoji (with their joiners and variation selectors): drawn on the page, but not reliably transcribed back. */
+const EMOJI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f\u20e3]/gu;
+
+/** Comparable form of a text: NFKC, no spaces, no emoji, no punctuation or marks that readers drop or vary. */
 export function normalizeForMatch(text: string): string {
   return text
     .normalize("NFKC")
     .toLowerCase()
+    .replace(EMOJI, "")
     .replace(/[\s　"'`´‘’“”「」『』（）()［］\[\]【】<>・･.,、。，．!?！？…‥:：;；\-ー~〜～→←↑↓×✕✗✓●▶▷◆◇■□▲△※*＊\/／\\＼]/g, "");
 }
 
@@ -101,6 +112,10 @@ export interface AiPagePromptInput {
   fix?: readonly string[];
   /** Account handle, drawn small in the footer when given. */
   handle?: string;
+  /** The emoji option: draw the emoji that are in the copy as colorful emoji. */
+  emoji?: boolean;
+  /** The illustrations option: add an original, related illustration (unless a picture was chosen for the page). */
+  illustrations?: boolean;
 }
 
 const LABEL: Record<string, string> = { title: "Title", sub: "Sub line", head: "Heading", body: "Body", num: "Big number", label: "Label", cta: "Button text" };
@@ -129,6 +144,10 @@ export function buildAiPagePrompt(input: AiPagePromptInput): string {
     `STYLE: follow the references' look closely: palette, heavy display type with outline/shadow treatments, surface texture, panels and frames, decoration density and composition. Palette hints (hex): ${colors}. ${input.summary ? `Design summary: ${input.summary}` : ""} ${input.guideline ? `Owner's guideline: ${input.guideline}` : ""}`.trim(),
     "NEVER copy the references' words, hashtags, account names, faces, emoji, characters, illustrations or logos: copy only the look.",
     ROLE_BRIEF[role],
+    input.emoji ? "EMOJI: the copy contains emoji. Draw each one as a clear, colorful, native-style emoji right where it appears in the text, at about the size of the text. Do not add emoji that are not in the copy." : "",
+    input.illustrations && !input.hasPicture
+      ? "ILLUSTRATION: add one original ILLUSTRATION that visualises this page's message (the subject of its heading and body), drawn in the references' illustration style and palette. Keep it clear of the text, keep it simple and recognisable at phone size, and draw no text or letters inside it."
+      : "",
     "TEXT: write EXACTLY this Japanese text, character by character, with the exact kanji and kana given. Do not change, translate, shorten or add words. Every other area of the page must contain NO readable text (no lorem ipsum, no extra labels, no watermark).",
     input.texts.map(describeText).join("\n"),
     input.handle && spec.layout.pageCounter ? `Also show a small page counter "${input.page}/${input.total}" at the top right.` : "",

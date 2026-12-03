@@ -3,8 +3,9 @@
 import { designSpecSchema, ensureReadable } from "@ama/renderer/src/spec";
 import { Icon } from "../icon";
 import type { AccountDesignView, DesignTemplateView } from "../../lib/api";
+import { AiSampleImage } from "./ai-sample-image";
 import { SlidePreview } from "./design-summary";
-import type { BackgroundUrls } from "./use-account-design";
+import type { AiSampleUrls, BackgroundUrls } from "./use-account-design";
 
 const TEMPLATE_LIMIT = 12;
 
@@ -13,6 +14,9 @@ interface TemplateManagerProps {
   handle: string;
   busy: boolean;
   backgrounds?: BackgroundUrls;
+  /** Pictures the AI design mode drew for the templates (by template id and page). Shown instead of the template-drawn preview. */
+  aiSamples?: AiSampleUrls;
+  onDrawSample?: (templateId: string) => Promise<boolean>;
   onNew: () => void;
   onApply: (id: string) => Promise<boolean>;
   onRename: (id: string, name: string) => Promise<boolean>;
@@ -25,7 +29,7 @@ function specOf(template: DesignTemplateView) {
 }
 
 /** Saved designs of the account: create one, look at it, apply it (the replaced look is kept) or delete it. */
-export function TemplateManager({ design, handle, busy, backgrounds, onNew, onApply, onRename, onDelete }: TemplateManagerProps) {
+export function TemplateManager({ design, handle, busy, backgrounds, aiSamples = {}, onDrawSample, onNew, onApply, onRename, onDelete }: TemplateManagerProps) {
   const full = design.templates.length >= TEMPLATE_LIMIT;
   const rename = async (template: DesignTemplateView) => {
     const next = window.prompt("テンプレート名", template.name)?.trim();
@@ -48,10 +52,21 @@ export function TemplateManager({ design, handle, busy, backgrounds, onNew, onAp
         <div className="row gap-12" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
           {design.templates.map((template) => {
             const active = template.id === design.activeTemplateId;
+            const aiOn = design.aiMode.enabled;
+            const aiCover = aiOn ? aiSamples[template.id]?.[1] : undefined;
             return (
               <div key={template.id} className="stack gap-4" style={{ width: 150 }}>
-                <SlidePreview spec={specOf(template)} index={1} handle={handle} width={150} backgrounds={backgrounds} structure={template.structure} />
+                {aiCover ? (
+                  <AiSampleImage src={aiCover} width={150} label={`${template.name}のAIサンプル`} />
+                ) : (
+                  <SlidePreview spec={specOf(template)} index={1} handle={handle} width={150} backgrounds={backgrounds} structure={template.structure} />
+                )}
                 <strong className="small">{template.name}{active ? " (適用中)" : ""}</strong>
+                {aiOn && onDrawSample ? (
+                  <button className="btn outline sm" disabled={busy} onClick={() => void onDrawSample(template.id)}>
+                    {aiCover ? "AIで描き直す" : "AIで見本を描く"}
+                  </button>
+                ) : null}
                 <div className="row gap-4">
                   <button className="btn primary sm" disabled={busy || active} onClick={() => void onApply(template.id)}>適用</button>
                   <button className="btn outline sm" disabled={busy} onClick={() => void rename(template)}>名前</button>

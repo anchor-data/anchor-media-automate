@@ -48,6 +48,15 @@ import {
   type ReferenceScreenshot
 } from "../lib/design-references";
 import { imageAssetKey } from "../lib/image-assets";
+import {
+  LIVE_SCOPE,
+  deleteAiSamples,
+  generateAiSamples,
+  isSampleFileName,
+  isSampleScope,
+  listAiSamples,
+  sampleKey
+} from "../lib/ai-samples";
 
 export const accountRoutes = new Hono<{ Bindings: Bindings }>();
 
@@ -445,9 +454,53 @@ accountRoutes.patch("/accounts/:id/design/templates/:templateId", async (c) => {
   return changeTemplates(c, (design, now) => renameTemplate(design, c.req.param("templateId"), parsed.data.name, now));
 });
 
-accountRoutes.delete("/accounts/:id/design/templates/:templateId", (c) =>
-  changeTemplates(c, (design, now) => removeTemplate(design, c.req.param("templateId"), now))
-);
+accountRoutes.delete("/accounts/:id/design/templates/:templateId", async (c) => {
+  const response = await changeTemplates(c, (design, now) => removeTemplate(design, c.req.param("templateId"), now));
+  const bucket = c.env.IMAGE_ASSETS;
+  if (response.ok && bucket) await deleteAiSamples(bucket, c.req.param("id"), c.req.param("templateId")).catch(() => undefined);
+  return response;
+});
+
+/** AI design mode samples: pictures of a design's sample pages (scope `live` = the live design, otherwise a template id). */
+accountRoutes.get("/accounts/:id/design/ai-samples", async (c) => {
+  const bucket = c.env.IMAGE_ASSETS;
+  if (!bucket) return c.json({ items: [], enabled: false });
+  return c.json({ items: await listAiSamples(bucket, c.req.param("id")), enabled: true });
+});
+
+accountRoutes.get("/accounts/:id/design/ai-samples/:scope/:name", async (c) => {
+  const { scope, name } = c.req.param();
+  const bucket = c.env.IMAGE_ASSETS;
+  if (!bucket || !isSampleScope(scope) || !isSampleFileName(name)) return c.json({ error: "Image not found" }, 404);
+  const object = await bucket.get(sampleKey(c.req.param("id"), scope, name));
+  if (!object) return c.json({ error: "Image not found" }, 404);
+  return new Response(object.body, {
+    headers: { "Content-Type": object.httpMetadata?.contentType ?? "image/png", "Cache-Control": "private, max-age=31536000, immutable" }
+  });
+});
+
+/** Draw the sample pages of the live design or of one template (slow: it calls the image model). Needs the AI design mode on. */
+accountRoutes.post("/accounts/:id/design/ai-samples", async (c) => {
+  const parsed = z
+    .object({ scope: z.string().default(LIVE_SCOPE), pages: z.array(z.number().int().min(1).max(10)).max(10).optional() })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success || !isSampleScope(parsed.data.scope)) return c.json({ error: "Invalid request" }, 400);
+  const bucket = c.env.IMAGE_ASSETS;
+  if (!bucket) return c.json({ error: "Image storage (R2 IMAGE_ASSETS) is not configured" }, 503);
+  const repo = createRepo(c.env);
+  const account = await repo.getAccount(c.req.param("id"));
+  if (!account) return c.json({ error: "Account not found" }, 404);
+  if (!account.design?.aiMode.enabled) return c.json({ error: "先にAIデザインモードをオンにしてください" }, 409);
+  if (parsed.data.scope === LIVE_SCOPE && !account.design.spec) return c.json({ error: "先にデザインを作成してください" }, 409);
+  try {
+    const result = await generateAiSamples({ repo, bucket, openAiApiKey: c.env.OPENAI_API_KEY, account, scope: parsed.data.scope, pages: parsed.data.pages });
+    if (!result) return c.json({ error: "Template not found" }, 404);
+    await repo.updateAccountDesign(account.id, { ...account.design, analysisCostUsd: account.design.analysisCostUsd + result.costUsd });
+    return c.json({ items: await listAiSamples(bucket, account.id), costUsd: result.costUsd, warnings: result.warnings });
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : "Could not draw the samples" }, 502);
+  }
+});
 
 /** Set (or clear with `assetId: null`) the account's fixed character: an image from the asset library. */
 accountRoutes.put("/accounts/:id/design/character", async (c) => {

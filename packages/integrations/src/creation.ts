@@ -45,6 +45,10 @@ export type CreationRunInput = {
   structure?: SlideRole[];
   /** How much copy each page may carry (the account design's density). Default: standard. */
   density?: Density;
+  /** AI design mode option: put a relevant emoji in the copy. */
+  emoji?: boolean;
+  /** AI design mode option: give content pages a related generated illustration, even without fixed image rules. */
+  illustrations?: boolean;
 };
 
 export type CreationRunOutput = {
@@ -91,6 +95,22 @@ export function deckText(deck: SlideDeck): string {
 export function findNgPhraseViolations(deck: SlideDeck, ngRules: readonly string[]): string[] {
   const text = deckText(deck);
   return ngRules.filter((rule) => rule.trim().length > 0 && text.includes(rule.trim()));
+}
+
+/** Extra agent instructions for the AI design mode's creative options (empty when none is on). */
+export function creativeRules({ emoji, illustrations }: { emoji?: boolean; illustrations?: boolean }): string {
+  const rules: string[] = [];
+  if (emoji) {
+    rules.push(
+      '- Emoji: end the main line of every page (cover title, and the head of the other pages) with a relevant emoji that matches its meaning (e.g. 💡 for a tip, 🙅 for something not to do, 📌 for save, 😢 for a worry), and use at most ONE emoji per field. Never put an emoji inside {{ }} or [[ ]], on list lines that start with × ✓ or ・, or in a number field. Emoji count toward the character limits. Put two or three fitting emoji in the caption too.'
+    );
+  }
+  if (illustrations) {
+    rules.push(
+      "- Illustrations: this account draws its pages as pictures, so every content page (all pages except the cover and the closing page) needs a related illustration: use a fitting uploaded asset, otherwise add an imagePrompts entry whose scene visualises that page's own heading and body."
+    );
+  }
+  return rules.join("\n");
 }
 
 /** Pure, shared by every agent implementation and by the API before anything is stored. */
@@ -276,7 +296,7 @@ export class OpenAICreationAgent implements CreationAgent {
     const density = input.density ?? "standard";
     const slots = imageSlotsFor(structure);
     const imageAssets = (await tools.listImageAssets?.(idea.accountId)) ?? [];
-    const imageGeneration = Boolean((await tools.getImageStylePrompt?.(idea.accountId))?.trim());
+    const imageGeneration = Boolean((await tools.getImageStylePrompt?.(idea.accountId))?.trim()) || Boolean(input.illustrations);
 
     const state: { accepted: CreationRunOutput | null; rejections: number; lastErrors: string[] } = {
       accepted: null,
@@ -359,7 +379,7 @@ ${describeStructure(structure, density)}
 - Pick page (role "pick"), if the deck has one: postType job_pick only when the idea has a jobId and guideline.jobPickEnabled; otherwise knowhow with a summary/checklist.
 - Never exceed these limits (count characters, not bytes; {{ }} markers do not count):
 ${describeSlideLimits(structure, density)}
-${density === "dense" ? "- This account uses an information-dense layout: fill every field close to its limit with concrete facts, numbers, examples and short sentences (one idea per sentence, ended with 。), not generalities.\n" : ""}- Emphasis: wrap the one or two words that carry the message in {{ }} (e.g. "面接で{{絶対に}}言ってはいけない{{NGワード}}"). They are drawn larger, colored and underlined, so emphasize only key words (at most 2 per field, never a whole sentence), mainly in cover titles, heads and bodies. Never use {{ }} for anything else.
+${creativeRules(input) ? `${creativeRules(input)}\n` : ""}${density === "dense" ? "- This account uses an information-dense layout: fill every field close to its limit with concrete facts, numbers, examples and short sentences (one idea per sentence, ended with 。), not generalities.\n" : ""}- Emphasis: wrap the one or two words that carry the message in {{ }} (e.g. "面接で{{絶対に}}言ってはいけない{{NGワード}}"). They are drawn larger, colored and underlined, so emphasize only key words (at most 2 per field, never a whole sentence), mainly in cover titles, heads and bodies. Never use {{ }} for anything else.
 - Body structure: begin every body with ONE short, punchy statement sentence (it may be set large as the page's main claim), then 1-2 supporting sentences. Use 。 to end sentences.
 - Blocks: (a) at most ONE [[word]] per deck page is allowed for the single strongest claim (e.g. "特に[[言葉遣い]]"): it is drawn as big colored text on a white box, so keep it to a short word. (b) A body may be a list of 2-4 short lines (each under 14 characters) that all start with "× " (things not to do), "✓ " or "・"; it is drawn as a boxed list. Use a list for NG examples or checklists, and separate lines with a line break. Do not mix list lines and normal sentences in one body.
 

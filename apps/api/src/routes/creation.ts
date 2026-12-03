@@ -71,7 +71,10 @@ export async function generatePost(
     const account = await repo.getAccount(input.accountId);
     const structure = stored.structure ?? account?.design?.structure ?? DEFAULT_STRUCTURE;
     const density = densityOf(account?.design);
-    const agentOutput = await createCreationAgent({ openAiApiKey: env.OPENAI_API_KEY }).run({ ...input, structure, density }, toolContext(repo));
+    // The AI design mode's creative options only apply while the mode itself is on.
+    const aiMode = account?.design?.aiMode;
+    const creative = aiMode?.enabled ? { emoji: aiMode.emoji, illustrations: aiMode.illustrations } : {};
+    const agentOutput = await createCreationAgent({ openAiApiKey: env.OPENAI_API_KEY }).run({ ...input, structure, density, ...creative }, toolContext(repo));
     const previousDeck = onlyPage !== undefined ? input.previousDeck : undefined;
     const deck = previousDeck ? mergeSinglePage(previousDeck, agentOutput.deck, onlyPage!) : agentOutput.deck;
     const output = { ...agentOutput, deck };

@@ -40,6 +40,8 @@ export function DesignPage() {
               handle={handle}
               busy={busy !== null}
               backgrounds={state.backgrounds}
+              aiSamples={state.aiSamples}
+              onDrawSample={(templateId) => state.drawAiSamples(templateId, [1])}
               onNew={() => setCreating(true)}
               onApply={state.applyTemplate}
               onRename={state.renameTemplate}
@@ -49,7 +51,7 @@ export function DesignPage() {
             <CharacterSettings accountId={activeAccountId} character={design.character} disabled={busy !== null || !apiReady} onSave={state.saveCharacter} />
             <div className="stack gap-12">
               <h3 className="pane-title" style={{ margin: 0 }}>いま使っているデザイン</h3>
-              <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} />
+              <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={state.aiSamples.live} onDrawAiSamples={() => state.drawAiSamples("live")} busy={busy === "ai-samples"} />
               {state.backgroundsEnabled ? (
                 <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
                   <button className="btn outline sm" disabled={!apiReady || busy !== null || !design.hasDesign} onClick={() => void state.regenerateBackgrounds()}>

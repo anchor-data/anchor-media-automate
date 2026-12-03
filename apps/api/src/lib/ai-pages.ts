@@ -60,6 +60,8 @@ export interface AiPagesInput {
   images: readonly SlideImage[];
   /** Pictures from the previous run. */
   previous: readonly AiPage[];
+  /** Draw only these 1-based pages (default: all). Pictures of other pages are left alone. */
+  onlyPages?: readonly number[];
 }
 
 export interface AiPagesResult {
@@ -140,7 +142,7 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
   const warnings: string[] = [];
   const results = new Map<number, { aiPage: AiPage; picture: string; costUsd: number }>();
 
-  const pages = structure.map((role, index) => ({ role, page: index + 1 }));
+  const pages = structure.map((role, index) => ({ role, page: index + 1 })).filter(({ page }) => !input.onlyPages || input.onlyPages.includes(page));
   const work = async ({ role, page }: { role: SlideRole; page: number }): Promise<void> => {
     const texts = pageTexts(structure, page, input.fields);
     if (texts.length === 0) return;
@@ -187,6 +189,8 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
         hasCharacter: characterRef !== null,
         hasPicture: pictureRef !== null,
         handle: account.instagramHandle,
+        emoji: design?.aiMode.emoji,
+        illustrations: design?.aiMode.illustrations,
         fix
       });
 
@@ -212,7 +216,8 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
   const aiPages = [...results.values()].map((entry) => entry.aiPage).sort((a, b) => a.page - b.page);
   // Pictures that are no longer used go away.
   const used = new Set(aiPages.map((entry) => entry.key));
-  await Promise.all(input.previous.filter((entry) => !used.has(entry.key)).map((entry) => input.bucket.delete(entry.key).catch(() => undefined)));
+  const stale = input.previous.filter((entry) => !used.has(entry.key) && (!input.onlyPages || input.onlyPages.includes(entry.page)));
+  await Promise.all(stale.map((entry) => input.bucket.delete(entry.key).catch(() => undefined)));
 
   return {
     aiPages,
