@@ -62,7 +62,7 @@ export function TemplateManager({ design, handle, busy, backgrounds, aiSamples =
             const allPages = template.structure.map((_, index) => index + 1);
             const pages = open ? allPages : [1];
             return (
-              <div key={template.id} className="stack gap-4" style={{ width: open ? "auto" : 150, maxWidth: open ? 500 : 150 }}>
+              <div key={template.id} className="stack gap-4" style={{ width: open ? "auto" : 150, maxWidth: open ? 500 : 150, minWidth: 0 }}>
                 <div className="row gap-8" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
                   {pages.map((page) => {
                     const ai = aiOn ? aiSamples[template.id]?.[page] : undefined;
@@ -75,16 +75,16 @@ export function TemplateManager({ design, handle, busy, backgrounds, aiSamples =
                           <SlidePreview spec={specOf(template)} index={page} handle={handle} width={150} backgrounds={backgrounds} structure={template.structure} />
                         )}
                         {open && aiOn && !ai && onDrawSample ? (
-                          <button className="btn outline sm" disabled={busy} onClick={() => void onDrawSample(template.id, [page])}>このページをAIで描く</button>
+                          <button className="btn outline sm" style={{ whiteSpace: "normal", height: "auto", minHeight: 30, lineHeight: 1.3, textAlign: "center" }} disabled={busy} onClick={() => void onDrawSample(template.id, [page])}>このページをAIで描く</button>
                         ) : null}
                       </div>
                     );
                   })}
                 </div>
-                <button className="btn outline sm" onClick={() => toggle(template.id)}>{open ? "表紙だけ表示" : `全${allPages.length}ページを見る`}</button>
-                <strong className="small">{template.name}{active ? " (適用中)" : ""}</strong>
+                <button className="btn outline sm" style={{ whiteSpace: "normal", height: "auto", minHeight: 30, lineHeight: 1.3, textAlign: "center" }} onClick={() => toggle(template.id)}>{open ? "表紙だけ表示" : `全${allPages.length}ページを見る`}</button>
+                <strong className="small" style={{ overflowWrap: "anywhere", wordBreak: "break-all" }}>{template.name}{active ? " (適用中)" : ""}</strong>
                 {aiOn && onDrawSample ? (
-                  <button className="btn outline sm" disabled={busy} onClick={() => void onDrawSample(template.id, allPages)}>
+                  <button className="btn outline sm" style={{ whiteSpace: "normal", height: "auto", minHeight: 30, lineHeight: 1.3, textAlign: "center" }} disabled={busy} onClick={() => void onDrawSample(template.id, allPages)}>
                     {aiCover ? `AIで全${allPages.length}ページを描き直す` : `AIで全${allPages.length}ページを描く`}
                   </button>
                 ) : null}
