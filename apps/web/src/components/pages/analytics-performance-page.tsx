@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { PageTopbar, Tabs } from "../ui/page";
 import { useQueueIdeas } from "../use-queue-ideas";
+import { Spinner } from "../ui/spinner";
 import {
   AI_INSIGHT,
   DAILY_REACH,
@@ -139,7 +140,7 @@ export function AnalyticsPerformancePage() {
               <strong>AIの気づき</strong>
               <p className="muted small">{AI_INSIGHT}</p>
               <button className="btn dark block" disabled={busy} onClick={() => void queue(AI_INSIGHT)}>
-                {busy ? "追加中…" : "提案をアイデアキューに追加"}
+                {busy ? <><Spinner />追加中…</> : "提案をアイデアキューに追加"}
               </button>
             </div>
           </aside>

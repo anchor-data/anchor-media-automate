@@ -6,6 +6,7 @@ import { Icon } from "../icon";
 import { useWorkspace } from "../workspace-context";
 import type { IdeaCandidate } from "../../lib/mock-data";
 import { Modal } from "./modal";
+import { Spinner } from "../ui/spinner";
 
 export function IdeaModal() {
   const router = useRouter();
@@ -109,7 +110,7 @@ export function IdeaModal() {
             }}
           >
             <Icon name="sparkles" size={14} />
-            {busy ? "生成中…" : "AIで企画案を生成"}
+            {busy ? <><Spinner />生成中…</> : "AIで企画案を生成"}
           </button>
         </>
       }

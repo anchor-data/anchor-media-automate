@@ -3,6 +3,7 @@
 import { designSpecSchema, ensureReadable } from "@ama/renderer/src/spec";
 import { useState } from "react";
 import { Icon } from "../icon";
+import { Spinner } from "../ui/spinner";
 import type { AccountDesignView, DesignTemplateView } from "../../lib/api";
 import { AiSampleImage } from "./ai-sample-image";
 import { SlidePreview } from "./design-summary";
@@ -18,6 +19,10 @@ interface TemplateManagerProps {
   /** Pictures the AI design mode drew for the templates (by template id and page). Shown instead of the template-drawn preview. */
   aiSamples?: AiSampleUrls;
   onDrawSample?: (templateId: string, pages?: number[]) => Promise<boolean>;
+  /** The AI samples being drawn right now (a button of that template shows a loader). */
+  aiDrawing?: { scope: string; pages: readonly number[] } | null;
+  /** The template being applied right now. */
+  applyingId?: string | null;
   onNew: () => void;
   onApply: (id: string) => Promise<boolean>;
   onRename: (id: string, name: string) => Promise<boolean>;
@@ -30,7 +35,7 @@ function specOf(template: DesignTemplateView) {
 }
 
 /** Saved designs of the account: create one, look at it, apply it (the replaced look is kept) or delete it. */
-export function TemplateManager({ design, handle, busy, backgrounds, aiSamples = {}, onDrawSample, onNew, onApply, onRename, onDelete }: TemplateManagerProps) {
+export function TemplateManager({ design, handle, busy, backgrounds, aiSamples = {}, onDrawSample, aiDrawing = null, applyingId = null, onNew, onApply, onRename, onDelete }: TemplateManagerProps) {
   const full = design.templates.length >= TEMPLATE_LIMIT;
   // Templates whose sample pages (cover, first point, closing page) are all shown, not just the cover.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -59,10 +64,11 @@ export function TemplateManager({ design, handle, busy, backgrounds, aiSamples =
             const aiOn = design.aiMode.enabled;
             const aiCover = aiOn ? aiSamples[template.id]?.[1] : undefined;
             const open = expanded.has(template.id);
+            const drawing = aiDrawing?.scope === template.id;
             const allPages = template.structure.map((_, index) => index + 1);
             const pages = open ? allPages : [1];
             return (
-              <div key={template.id} className="stack gap-4" style={{ width: open ? "auto" : 150, maxWidth: open ? 500 : 150 }}>
+              <div key={template.id} className="stack gap-4" style={{ width: open ? "auto" : 150, maxWidth: open ? 500 : 150, minWidth: 0 }}>
                 <div className="row gap-8" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
                   {pages.map((page) => {
                     const ai = aiOn ? aiSamples[template.id]?.[page] : undefined;
@@ -75,21 +81,21 @@ export function TemplateManager({ design, handle, busy, backgrounds, aiSamples =
                           <SlidePreview spec={specOf(template)} index={page} handle={handle} width={150} backgrounds={backgrounds} structure={template.structure} />
                         )}
                         {open && aiOn && !ai && onDrawSample ? (
-                          <button className="btn outline sm" disabled={busy} onClick={() => void onDrawSample(template.id, [page])}>このページをAIで描く</button>
+                          <button className="btn outline sm" style={{ whiteSpace: "normal", height: "auto", minHeight: 30, lineHeight: 1.3, textAlign: "center" }} disabled={busy} onClick={() => void onDrawSample(template.id, [page])}>{drawing && (aiDrawing!.pages.length === 0 || aiDrawing!.pages.includes(page)) ? <><Spinner />描いています…</> : "このページをAIで描く"}</button>
                         ) : null}
                       </div>
                     );
                   })}
                 </div>
-                <button className="btn outline sm" onClick={() => toggle(template.id)}>{open ? "表紙だけ表示" : `全${allPages.length}ページを見る`}</button>
-                <strong className="small">{template.name}{active ? " (適用中)" : ""}</strong>
+                <button className="btn outline sm" style={{ whiteSpace: "normal", height: "auto", minHeight: 30, lineHeight: 1.3, textAlign: "center" }} onClick={() => toggle(template.id)}>{open ? "表紙だけ表示" : `全${allPages.length}ページを見る`}</button>
+                <strong className="small" style={{ overflowWrap: "anywhere", wordBreak: "break-all" }}>{template.name}{active ? " (適用中)" : ""}</strong>
                 {aiOn && onDrawSample ? (
-                  <button className="btn outline sm" disabled={busy} onClick={() => void onDrawSample(template.id, allPages)}>
-                    {aiCover ? `AIで全${allPages.length}ページを描き直す` : `AIで全${allPages.length}ページを描く`}
+                  <button className="btn outline sm" style={{ whiteSpace: "normal", height: "auto", minHeight: 30, lineHeight: 1.3, textAlign: "center" }} disabled={busy} onClick={() => void onDrawSample(template.id, allPages)}>
+                    {drawing ? <><Spinner />AIで描いています…</> : aiCover ? `AIで全${allPages.length}ページを描き直す` : `AIで全${allPages.length}ページを描く`}
                   </button>
                 ) : null}
                 <div className="row gap-4">
-                  <button className="btn primary sm" disabled={busy || active} onClick={() => void onApply(template.id)}>適用</button>
+                  <button className="btn primary sm" disabled={busy || active} onClick={() => void onApply(template.id)}>{applyingId === template.id ? <><Spinner />切り替え中…</> : "適用"}</button>
                   <button className="btn outline sm" disabled={busy} onClick={() => void rename(template)}>名前</button>
                   <button className="icon-btn" aria-label={`${template.name}を削除`} disabled={busy} onClick={() => void remove(template)}>
                     <Icon name="x" size={12} />

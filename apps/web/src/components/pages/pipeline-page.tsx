@@ -9,6 +9,7 @@ import { useWorkspace } from "../workspace-context";
 import { aiQualityScore, predictedSaveRate } from "../../lib/mock-score";
 import { generationProgress, isActive, stageOf, type PostStage } from "../../lib/post-stage";
 import { formatMonthDayTime, formatWaiting } from "../../lib/schedule";
+import { Spinner } from "../ui/spinner";
 
 type ColumnId = "idea" | "generating" | "review" | "approved" | "scheduled";
 
@@ -98,7 +99,7 @@ export function PipelinePage() {
       </button>
       <button className="kcard-action" disabled={busyId === idea.id} onClick={() => void startFromIdea(idea.id)}>
         <Icon name="sparkles" size={12} />
-        {busyId === idea.id ? "開始中…" : "生成する"}
+        {busyId === idea.id ? <><Spinner />開始中…</> : "生成する"}
       </button>
     </article>
   ));

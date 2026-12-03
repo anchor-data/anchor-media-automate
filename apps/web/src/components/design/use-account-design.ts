@@ -67,6 +67,9 @@ export function useAccountDesign(accountId: string) {
   const [referenceNote, setReferenceNote] = useState("");
   const [structure, setStructure] = useState<SlideRole[]>([]);
   const [busy, setBusy] = useState<DesignBusy>(null);
+  /** Which AI samples are being drawn (scope and pages; no pages = the default set) and which template is being applied. */
+  const [aiDrawing, setAiDrawing] = useState<{ scope: string; pages: readonly number[] } | null>(null);
+  const [applyingId, setApplyingId] = useState<string | null>(null);
   const [referenceUrls, setReferenceUrls] = useState<ReadonlyArray<SavedReference>>([]);
 
   const loadReferences = useCallback(async () => {
@@ -166,6 +169,7 @@ export function useAccountDesign(accountId: string) {
   const drawAiSamples = useCallback(
     async (scope: string, pages?: number[]): Promise<boolean> => {
       setBusy("ai-samples");
+      setAiDrawing({ scope, pages: pages ?? [] });
       try {
         const { items, costUsd, warnings } = await generateAiSamples(accountId, scope, pages);
         setAiSampleEntries(items);
@@ -175,6 +179,7 @@ export function useAccountDesign(accountId: string) {
         notify(errorText(error, "AIサンプルを描けませんでした"));
         return false;
       } finally {
+        setAiDrawing(null);
         setBusy(null);
       }
     },
@@ -230,6 +235,8 @@ export function useAccountDesign(accountId: string) {
     structure,
     setStructure,
     busy,
+    aiDrawing,
+    applyingId,
     /** Derive the look from the screenshots + guideline. */
     analyze: async (screenshots: readonly string[], screenshotPages: readonly number[] = []) => {
       const next = await run("analyze", () => analyzeAccountDesign(accountId, { screenshots: [...screenshots], screenshotPages: [...screenshotPages], guideline, referenceNote }), "デザインを作成しました。以降の投稿に反映されます", "デザインを作成できませんでした");
@@ -336,7 +343,8 @@ export function useAccountDesign(accountId: string) {
       (await run("character", () => saveAccountCharacter(accountId, character), "キャラクターを保存しました。以降の投稿に反映されます", "キャラクターを保存できませんでした")) !== null,
     /** Make a template live. The look it replaces is kept as a template. */
     applyTemplate: async (templateId: string) => {
-      const next = await run("template", () => applyDesignTemplate(accountId, templateId), "テンプレートを適用しました。以降の投稿に反映されます", "テンプレートを適用できませんでした");
+      setApplyingId(templateId);
+      const next = await run("template", () => applyDesignTemplate(accountId, templateId), "テンプレートを適用しました。以降の投稿に反映されます", "テンプレートを適用できませんでした").finally(() => setApplyingId(null));
       // The live design now shows the applied template's AI samples (the API moved them over).
       if (next) await loadAiSamples();
       return next !== null;

@@ -9,6 +9,7 @@ import { sampleFieldsFor, type SlideRole } from "@ama/shared";
 import type { CharacterPlacement } from "@ama/renderer/src/layout";
 import type { AccountDesignView } from "../../lib/api";
 import { ROLE_LABEL } from "../../lib/slides";
+import { Spinner } from "../ui/spinner";
 import { AiSampleImage } from "./ai-sample-image";
 import type { BackgroundUrls, SavedReference } from "./use-account-design";
 
@@ -142,7 +143,7 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
       {aiOn && onDrawAiSamples ? (
         <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
           <button className="btn outline sm" disabled={busy || !design.hasDesign} onClick={() => void onDrawAiSamples()}>
-            {busy ? "AIで描いています…" : hasAiSamples ? "AIでサンプルを描き直す" : "AIでサンプルを描く"}
+            {busy ? <><Spinner />AIで描いています…</> : hasAiSamples ? "AIでサンプルを描き直す" : "AIでサンプルを描く"}
           </button>
           <span className="muted small">AIデザインモード: 見本は画像生成モデルが描きます(表紙・最初の要点・最後のページ、約$0.08/ページ)。</span>
         </div>

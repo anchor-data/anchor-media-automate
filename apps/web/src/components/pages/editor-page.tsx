@@ -16,6 +16,7 @@ import { STAGE_LABEL, stageOf } from "../../lib/post-stage";
 import { useExpiredPreviewRefresh } from "../use-expired-preview-refresh";
 import { formatWaiting } from "../../lib/schedule";
 import { limitOf, slideDefs, slideHeadline, type SlideFieldKey } from "../../lib/slides";
+import { Spinner } from "../ui/spinner";
 
 type EditorTab = "slides" | "caption" | "history";
 
@@ -272,7 +273,7 @@ function EditorBody({ post }: { post: MockPost }) {
                     </label>
                   ))}
                   <button className="btn primary" disabled={!editable || !dirtySlides || saving || overLimit} onClick={() => void saveSlides()}>
-                    {saving ? "Canvaに反映中…" : "変更をCanvaに反映"}
+                    {saving ? <><Spinner />Canvaに反映中…</> : "変更をCanvaに反映"}
                   </button>
                 </div>
               ) : (
@@ -296,7 +297,7 @@ function EditorBody({ post }: { post: MockPost }) {
                   />
                 </label>
                 <button className="btn primary" disabled={!editable || !dirtyCaption || saving} onClick={() => void saveCaption()}>
-                  {saving ? "保存中…" : "キャプションを保存"}
+                  {saving ? <><Spinner />保存中…</> : "キャプションを保存"}
                 </button>
               </div>
             ) : null}

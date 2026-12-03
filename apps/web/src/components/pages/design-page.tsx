@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { imageAssetFileUrl } from "../../lib/api";
+import { Spinner } from "../ui/spinner";
 import { PageTopbar } from "../ui/page";
 import { useWorkspace } from "../workspace-context";
 import { liveAiSamplesFor } from "../design/active-template";
@@ -43,6 +44,8 @@ export function DesignPage() {
               busy={busy !== null}
               backgrounds={state.backgrounds}
               aiSamples={state.aiSamples}
+              aiDrawing={state.aiDrawing}
+              applyingId={state.applyingId}
               onDrawSample={(templateId, pages) => state.drawAiSamples(templateId, pages)}
               onNew={() => setCreating(true)}
               onApply={async (templateId) => {
@@ -65,7 +68,7 @@ export function DesignPage() {
               {state.backgroundsEnabled && !design.aiMode.enabled ? (
                 <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
                   <button className="btn outline sm" disabled={!apiReady || busy !== null || !design.hasDesign} onClick={() => void state.regenerateBackgrounds()}>
-                    {busy === "backgrounds" ? "背景を作成中…" : state.backgroundCount > 0 ? "背景アートを作り直す" : "背景アートを作成"}
+                    {busy === "backgrounds" ? <><Spinner />背景を作成中…</> : state.backgroundCount > 0 ? "背景アートを作り直す" : "背景アートを作成"}
                   </button>
                   {state.backgroundProgress ? (
                     <span className="muted small">{state.backgroundProgress.done + 1} / {state.backgroundProgress.total} ページ分を作成中(1ページ30秒ほど)</span>

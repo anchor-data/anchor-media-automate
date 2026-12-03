@@ -5,6 +5,7 @@ import { PageTopbar } from "../ui/page";
 import { useQueueIdeas } from "../use-queue-ideas";
 import { useWorkspace } from "../workspace-context";
 import { BENCHMARK_ROWS, FORMAT_SAVE_RATES, RIVAL_POSTS } from "../../lib/mock-analytics";
+import { Spinner } from "../ui/spinner";
 
 export function AnalyticsBenchmarkPage() {
   const { notify } = useWorkspace();
@@ -81,7 +82,7 @@ export function AnalyticsBenchmarkPage() {
             <strong>自社に取り入れるなら</strong>
             <p className="muted small">「実例開示」型のフックは自社で未使用です。年収別の職務経歴書を企画案に追加しますか？</p>
             <button className="btn dark block" disabled={busy} onClick={() => void queue(seed)}>
-              {busy ? "追加中…" : "アイデアキューに追加"}
+              {busy ? <><Spinner />追加中…</> : "アイデアキューに追加"}
             </button>
           </div>
         </aside>
