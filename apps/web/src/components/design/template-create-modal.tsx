@@ -151,7 +151,7 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
           <div className="stack gap-4">
             <AiModeSettings aiMode={design.aiMode} disabled={working || !apiReady} onSave={state.saveAiMode} />
             <p className="muted small" style={{ margin: 0 }}>
-              {design.aiMode.enabled ? "オンのため、作成後にこのテンプレートの見本(表紙・最初の要点・最後のページ)をAIが描きます(絵文字・イラストの設定も反映)。仕上がりを見てから適用できます。" : "オンにすると、作成後にAIが見本ページを描くので、仕上がりを想像しやすくなります。"}
+              {design.aiMode.enabled ? "オンのため、作成後にこのテンプレートの全ページの見本をAIが描きます(1ページ約$0.08)(絵文字・イラストの設定も反映)。仕上がりを見てから適用できます。" : "オンにすると、作成後にAIが見本ページを描くので、仕上がりを想像しやすくなります。"}
             </p>
           </div>
         ) : null}
