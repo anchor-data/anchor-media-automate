@@ -1,5 +1,6 @@
 import { createRepository, type Repository } from "@ama/db";
 import { createCanvaClient, type CanvaClient } from "@ama/integrations";
+import type { GenerationJob } from "../routes/creation";
 
 export type Bindings = {
   TURSO_DATABASE_URL?: string;
@@ -13,6 +14,8 @@ export type Bindings = {
   REFERENCE_FILES?: R2Bucket;
   /** Uploaded slide images placed into Canva autofill image fields. */
   IMAGE_ASSETS?: R2Bucket;
+  /** Runs post generation outside the request (see runGenerationJob). Unset locally: jobs run in the request's waitUntil. */
+  GENERATION_QUEUE?: Queue<GenerationJob>;
 };
 
 export function createRepo(env: Bindings): Repository {

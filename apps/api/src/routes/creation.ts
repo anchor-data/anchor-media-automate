@@ -126,8 +126,33 @@ export async function generatePost(
   }
 }
 
-/** Workers: keep running after the 202 response. Local/test runtimes without executionCtx run inline. */
-async function runInBackground(c: { executionCtx: { waitUntil(promise: Promise<unknown>): void } }, task: Promise<void>): Promise<void> {
+/** Work a request starts and a queue consumer finishes (a `waitUntil` task is cut off about 30s after the response, far short of a generation). */
+export type GenerationJob =
+  | { type: "generate"; postId: string; input: CreationRunInput; kind: "creation" | "regenerate"; onlyPage?: number }
+  | { type: "render"; postId: string };
+
+/** Run one queued job. Never throws: failures land on the post. */
+export async function runGenerationJob(env: Bindings, job: GenerationJob): Promise<void> {
+  if (job.type === "generate") {
+    await generatePost(env, job.postId, job.input, job.kind, job.onlyPage);
+    return;
+  }
+  const repo = createRepo(env);
+  const detail = await repo.getPost(job.postId);
+  if (!detail) return;
+  await renderPost(repo, createCanva(env, repo), detail.post, { imageBucket: env.IMAGE_ASSETS, openAiApiKey: env.OPENAI_API_KEY }).catch(() => undefined);
+}
+
+/**
+ * Hand a job to the queue, which runs it in its own invocation (up to 15 minutes). Runtimes without the
+ * queue binding (local dev, tests) fall back to running it after the response, or inline.
+ */
+async function runInBackground(c: { env: Bindings; executionCtx: { waitUntil(promise: Promise<unknown>): void } }, job: GenerationJob): Promise<void> {
+  if (c.env.GENERATION_QUEUE) {
+    await c.env.GENERATION_QUEUE.send(job);
+    return;
+  }
+  const task = runGenerationJob(c.env, job);
   try {
     c.executionCtx.waitUntil(task);
   } catch {
@@ -151,7 +176,7 @@ creationRoutes.post("/ideas/:id/create", async (c) => {
     ideaId: idea.id,
     generationStatus: "pending"
   });
-  await runInBackground(c, generatePost(c.env, post.id, { ideaId: idea.id, accountId: idea.accountId }, "creation"));
+  await runInBackground(c, { type: "generate", postId: post.id, input: { ideaId: idea.id, accountId: idea.accountId }, kind: "creation" });
   return c.json({ item: post, mode: repo.mode }, 202);
 });
 
@@ -227,24 +252,21 @@ creationRoutes.post("/posts/:id/regenerate", async (c) => {
     return c.json({ error: "That slide cannot be regenerated on its own" }, 422);
   }
   await repo.updatePost(post.id, { generationStatus: "pending", generationError: null });
-  await runInBackground(
-    c,
-    generatePost(
-      c.env,
-      post.id,
-      {
-        ideaId: post.ideaId,
-        accountId: post.accountId,
-        feedback: parsed.data.feedback,
-        previousDeck:
-          previous && post.postType
-            ? ({ postType: post.postType, slides: previous.slides, images: extras.images, caption: post.caption, hashtags: post.hashtags ?? [] } as SlideDeck)
-            : undefined
-      },
-      "regenerate",
-      slideIndex === undefined ? undefined : slideIndex + 1
-    )
-  );
+  await runInBackground(c, {
+    type: "generate",
+    postId: post.id,
+    input: {
+      ideaId: post.ideaId,
+      accountId: post.accountId,
+      feedback: parsed.data.feedback,
+      previousDeck:
+        previous && post.postType
+          ? ({ postType: post.postType, slides: previous.slides, images: extras.images, caption: post.caption, hashtags: post.hashtags ?? [] } as SlideDeck)
+          : undefined
+    },
+    kind: "regenerate",
+    onlyPage: slideIndex === undefined ? undefined : slideIndex + 1
+  });
   return c.json({ item: { ...post, generationStatus: "pending" }, mode: repo.mode }, 202);
 });
 
@@ -294,7 +316,7 @@ creationRoutes.post("/posts/:id/design/regenerate", async (c) => {
     slidesJson: slidesJsonWith(slides.slides, { ...extras, design, designPrompt: prompt, costUsd })
   });
   if (!updated) return c.json({ error: "Post not found" }, 404);
-  await runInBackground(c, renderPost(repo, createCanva(c.env, repo), updated, { imageBucket: c.env.IMAGE_ASSETS, openAiApiKey: c.env.OPENAI_API_KEY }).catch(() => undefined));
+  await runInBackground(c, { type: "render", postId: updated.id });
   return c.json({ item: updated, mode: repo.mode }, 202);
 });
 

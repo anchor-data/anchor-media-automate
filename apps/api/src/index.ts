@@ -9,7 +9,7 @@ import { runDueAutoRuns } from "./lib/auto-run";
 import { publishDuePosts, refreshExpiringTokens } from "./lib/instagram-publish";
 import { createCanva, createRepo, type Bindings } from "./lib/env";
 import { accountRoutes } from "./routes/accounts";
-import { creationRoutes } from "./routes/creation";
+import { creationRoutes, runGenerationJob, type GenerationJob } from "./routes/creation";
 import { ideationRoutes } from "./routes/ideation";
 import { imageRoutes } from "./routes/images";
 import { instagramRoutes } from "./routes/instagram";
@@ -206,6 +206,14 @@ export default {
   // Two crons (see wrangler.jsonc): hourly auto-run of ideas + content, and a 10-minute publisher
   // for due scheduled posts plus Instagram token refresh. They never share an invocation, so a
   // post can't be picked up twice.
+  // Post generation jobs (see runInBackground in routes/creation.ts). One job per invocation; generation
+  // records its own failures on the post, so a message is always acked (a retry would pay for it twice).
+  async queue(batch: MessageBatch<GenerationJob>, env: Bindings) {
+    for (const message of batch.messages) {
+      await runGenerationJob(env, message.body);
+      message.ack();
+    }
+  },
   async scheduled(controller: ScheduledController, env: Bindings, ctx: ExecutionContext) {
     if (controller.cron === PUBLISH_CRON) {
       ctx.waitUntil(
