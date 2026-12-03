@@ -4,6 +4,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import type { GuidelineUpsert } from "@ama/shared";
 import { useWorkspace } from "./workspace-context";
 import { formatMonthDay } from "../lib/schedule";
+import { Spinner } from "./ui/spinner";
 
 interface FormState {
   readonly persona: string;
@@ -143,7 +144,7 @@ export function AgentProfileForm() {
           {guideline ? `最終更新 ${formatMonthDay(guideline.updatedAt)} ・ バージョン ${guideline.version}` : "API未接続のため編集できません"}
         </span>
         <button className="btn primary" disabled={!apiReady || saving} onClick={() => void save()}>
-          {saving ? "保存中…" : "エージェント設定を保存"}
+          {saving ? <><Spinner />保存中…</> : "エージェント設定を保存"}
         </button>
       </div>
       <div className="guide-sections">

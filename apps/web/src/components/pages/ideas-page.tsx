@@ -7,6 +7,7 @@ import { PageTopbar } from "../ui/page";
 import { Icon } from "../icon";
 import { useWorkspace } from "../workspace-context";
 import { slideDefs } from "../../lib/slides";
+import { Spinner } from "../ui/spinner";
 
 const STATUS_LABEL: Record<Idea["status"], string> = {
   queued: "提案",
@@ -103,7 +104,7 @@ export function IdeasPage() {
         </button>
         <button className="btn primary" disabled={!apiReady || suggesting} onClick={() => void suggest()}>
           <Icon name="sparkles" size={14} />
-          {suggesting ? "提案中…" : "AIで10件提案させる"}
+          {suggesting ? <><Spinner />提案中…</> : "AIで10件提案させる"}
         </button>
       </PageTopbar>
       <div className="split">

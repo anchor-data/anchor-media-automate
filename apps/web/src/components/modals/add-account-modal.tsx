@@ -12,6 +12,7 @@ import { useWorkspace } from "../workspace-context";
 import { MAX_SCREENSHOTS } from "../../lib/screenshots";
 import { SCHEDULE_OPTIONS } from "../../lib/mock-data";
 import { Modal } from "./modal";
+import { Spinner } from "../ui/spinner";
 
 const STEPS = ["アカウント", "ターゲット・コンセプト", "デザイン", "スライド構成", "スケジュール", "完了"] as const;
 type StepIndex = 0 | 1 | 2 | 3 | 4 | 5;
@@ -121,7 +122,7 @@ export function AddAccountModal() {
       footer = (
         <>
           <button className="btn ghost" disabled={creating} onClick={back}>戻る</button>
-          <button className="btn primary" disabled={creating} onClick={() => void create()}>{creating ? "作成中…" : "アカウントを作成して次へ"}</button>
+          <button className="btn primary" disabled={creating} onClick={() => void create()}>{creating ? <><Spinner />作成中…</> : "アカウントを作成して次へ"}</button>
         </>
       );
       break;
@@ -140,7 +141,7 @@ export function AddAccountModal() {
             onClick={() => void state.analyze(screenshots)}
           >
             <Icon name="sparkles" size={14} />
-            {state.busy === "analyze" ? "作成中…" : state.design?.hasDesign ? "デザインを作り直す" : "デザインを作成"}
+            {state.busy === "analyze" ? <><Spinner />作成中…</> : state.design?.hasDesign ? "デザインを作り直す" : "デザインを作成"}
           </button>
           {state.design?.hasDesign ? <DesignSummary design={state.design} handle={handle.startsWith("@") ? handle : `@${handle}`} previewWidth={150} /> : null}
         </div>
@@ -159,7 +160,7 @@ export function AddAccountModal() {
           {state.design?.structureSummary ? <p className="small" style={{ margin: 0 }}>推定: {state.design.structureSummary}</p> : null}
           <button className="btn outline sm" disabled={designOffline || busy || screenshots.length === 0} onClick={() => void state.analyzeStructure(screenshots)}>
             <Icon name="sparkles" size={12} />
-            {state.busy === "structure" ? "推定中…" : screenshots.length === 0 ? "参考のスクリーンショットがありません" : "参考から推定"}
+            {state.busy === "structure" ? <><Spinner />推定中…</> : screenshots.length === 0 ? "参考のスクリーンショットがありません" : "参考から推定"}
           </button>
           <StructureEditor value={state.structure} onChange={state.setStructure} disabled={busy} />
         </div>
@@ -173,7 +174,7 @@ export function AddAccountModal() {
             disabled={busy || !structureValid}
             onClick={() => void (designOffline ? Promise.resolve(true) : state.saveStructure()).then((ok) => ok && next())}
           >
-            {state.busy === "structure-save" ? "保存中…" : "この構成で次へ"}
+            {state.busy === "structure-save" ? <><Spinner />保存中…</> : "この構成で次へ"}
           </button>
         </>
       );
@@ -198,7 +199,7 @@ export function AddAccountModal() {
         <>
           <button className="btn ghost" disabled={savingSchedule} onClick={back}>戻る</button>
           <button className="btn ghost" disabled={savingSchedule} onClick={() => setStep(5)}>あとで設定</button>
-          <button className="btn primary" disabled={savingSchedule} onClick={() => void finishSchedule()}>{savingSchedule ? "保存中…" : "次へ"}</button>
+          <button className="btn primary" disabled={savingSchedule} onClick={() => void finishSchedule()}>{savingSchedule ? <><Spinner />保存中…</> : "次へ"}</button>
         </>
       );
       break;

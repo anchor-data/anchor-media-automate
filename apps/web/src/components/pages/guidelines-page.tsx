@@ -7,6 +7,7 @@ import { PageTopbar, Tabs } from "../ui/page";
 import { useWorkspace } from "../workspace-context";
 import { readAsDataUrl } from "../../lib/read-file";
 import { formatMonthDay } from "../../lib/schedule";
+import { Spinner } from "../ui/spinner";
 
 type GuidelineTab = "references" | "memory";
 
@@ -197,7 +198,7 @@ export function GuidelinesPage() {
                 disabled={!apiReady || importing || !igUrl.trim() || screenshots.length === 0}
                 onClick={() => void runImport()}
               >
-                {importing ? "抽出中…" : "抽出して参照に追加"}
+                {importing ? <><Spinner />抽出中…</> : "抽出して参照に追加"}
               </button>
               <label className="btn outline sm">
                 ファイル追加 (.txt/.md)

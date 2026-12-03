@@ -18,6 +18,7 @@ import {
   toLocalInputValue
 } from "../../lib/schedule";
 import { slideDefs, slideHeadline } from "../../lib/slides";
+import { Spinner } from "../ui/spinner";
 
 type ListTab = "mine" | "all";
 
@@ -235,7 +236,7 @@ export function ReviewPage() {
                       差し戻す
                     </button>
                     <button className="btn primary grow" disabled={approving} onClick={() => void approve()}>
-                      {approving ? "予約中…" : "承認して予約する"}
+                      {approving ? <><Spinner />予約中…</> : "承認して予約する"}
                     </button>
                   </div>
                 )}

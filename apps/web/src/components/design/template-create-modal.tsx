@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Icon } from "../icon";
+import { Spinner } from "../ui/spinner";
 import { Modal } from "../modals/modal";
 import { ROLE_LABEL } from "../../lib/slides";
 import { AiModeSettings } from "./ai-mode-settings";
@@ -82,7 +83,7 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
         <>
           <button className="btn outline" onClick={onClose}>キャンセル</button>
           <button className="btn primary" disabled={!valid} onClick={() => void submit()}>
-            {busy === "template" ? "作成中…" : "作成"}
+            {busy === "template" ? <><Spinner />作成中…</> : busy === "ai-samples" ? <><Spinner />AIで見本を描いています…</> : "作成"}
           </button>
         </>
       }

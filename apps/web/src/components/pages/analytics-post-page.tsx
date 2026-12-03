@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PageTopbar } from "../ui/page";
 import { useQueueIdeas } from "../use-queue-ideas";
 import { POST_DETAIL } from "../../lib/mock-analytics";
+import { Spinner } from "../ui/spinner";
 
 export function AnalyticsPostPage() {
   const { queue, busy } = useQueueIdeas();
@@ -88,7 +89,7 @@ export function AnalyticsPostPage() {
               </div>
             ))}
             <button className="btn primary block" disabled={busy} onClick={() => void queue(seed)}>
-              {busy ? "追加中…" : "提案をアイデアキューに追加"}
+              {busy ? <><Spinner />追加中…</> : "提案をアイデアキューに追加"}
             </button>
           </aside>
         </div>
