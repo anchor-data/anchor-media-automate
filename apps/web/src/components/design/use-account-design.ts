@@ -48,6 +48,9 @@ export type AiSampleUrls = Readonly<Record<string, Readonly<Record<number, strin
 
 export type BackgroundUrls = Partial<Record<SlideRole, readonly string[]>>;
 
+/** 1-based numbers of every page of a structure. */
+const allPagesOf = (structure: readonly SlideRole[]): number[] => structure.map((_, index) => index + 1);
+
 /** Roles of a structure, once each and in order of first appearance. */
 function uniqueRoles(structure: readonly SlideRole[]): SlideRole[] {
   return structure.filter((role, index) => structure.indexOf(role) === index);
@@ -234,7 +237,7 @@ export function useAccountDesign(accountId: string) {
       await loadReferences();
       // With the AI design mode on, pages are drawn whole, so background artwork is not needed.
       if (backgroundsEnabled && !next.aiMode.enabled) await generateBackgrounds(uniqueRoles(next.structure));
-      if (next.aiMode.enabled) await drawAiSamples("live");
+      if (next.aiMode.enabled) await drawAiSamples("live", allPagesOf(next.structure));
       return true;
     },
     /** Sample page pictures drawn by the AI design mode, by scope and page. */
@@ -320,9 +323,9 @@ export function useAccountDesign(accountId: string) {
       const known = new Set(design?.templates.map((template) => template.id));
       const next = await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした");
       if (!next) return false;
-      // With the AI design mode on, the template is shown as pages the image model drew (cover, first point, closing page).
+      // With the AI design mode on, the template is shown as pages the image model drew (every page).
       const created = next.templates.find((template) => !known.has(template.id));
-      if (next.aiMode.enabled && created) await drawAiSamples(created.id);
+      if (next.aiMode.enabled && created) await drawAiSamples(created.id, allPagesOf(created.structure));
       return true;
     },
     /** Turn the AI design mode on or off. */
