@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAiPagePrompt, expectedTexts, missingTexts, normalizeForMatch, pageTexts, readPageText, textCoverage } from "../ai-page";
+import { buildAiPagePrompt, expectedTexts, missingTexts, normalizeForMatch, pageTexts, parseAiPageFile, readPageText, textCoverage } from "../ai-page";
 import { DEFAULT_DESIGN_SPEC } from "../spec";
 
 const structure = ["cover", "empathy", "point", "cta"] as const;
@@ -23,6 +23,12 @@ describe("text matching", () => {
   it("normalizes width, spaces and punctuation", () => {
     expect(normalizeForMatch("円満 退職の「最終」面談！")).toBe(normalizeForMatch("円満退職の最終面談"));
     expect(normalizeForMatch("ＡＢＣ１２３")).toBe("abc123");
+  });
+
+  it("ignores emoji, which the page may draw but a reader does not transcribe", () => {
+    expect(normalizeForMatch("面接のNGワード🙅‍♀️✨")).toBe(normalizeForMatch("面接のNGワード"));
+    expect(textCoverage("面接のNGワード🙅", "面接のNGワード")).toBe(1);
+    expect(missingTexts(["✨"], "")).toEqual([]);
   });
 
   it("covers: exact for short texts, tolerant for long ones", () => {
@@ -72,6 +78,28 @@ describe("buildAiPagePrompt", () => {
   });
 });
 
+describe("buildAiPagePrompt options", () => {
+  const base = { role: "point" as const, page: 2, total: 6, spec: DEFAULT_DESIGN_SPEC, styleReferences: 2, hasCharacter: false, hasPicture: false };
+  const texts = pageTexts(["cover", "point", "cta"], 2, { s2_head: "自己分析✨", s2_body: "強みを書き出そう。" });
+
+  it("adds nothing about emoji or illustrations by default", () => {
+    const prompt = buildAiPagePrompt({ ...base, texts });
+    expect(prompt).not.toContain("EMOJI");
+    expect(prompt).not.toContain("ILLUSTRATION");
+  });
+
+  it("asks to draw the emoji of the copy when the emoji option is on", () => {
+    const prompt = buildAiPagePrompt({ ...base, texts, emoji: true });
+    expect(prompt).toContain("EMOJI");
+    expect(prompt).toContain("自己分析✨");
+  });
+
+  it("asks for an original illustration when the option is on and no picture was chosen", () => {
+    expect(buildAiPagePrompt({ ...base, texts, illustrations: true })).toContain("ILLUSTRATION");
+    expect(buildAiPagePrompt({ ...base, texts, illustrations: true, hasPicture: true })).not.toContain("original ILLUSTRATION");
+  });
+});
+
 describe("readPageText", () => {
   it("returns the transcribed lines and the usage", async () => {
     const fetchImpl = (async () =>
@@ -84,5 +112,18 @@ describe("readPageText", () => {
     await expect(readPageText({ image: "x" })).rejects.toThrow("not configured");
     const fetchImpl = (async () => new Response("no", { status: 500 })) as typeof fetch;
     await expect(readPageText({ apiKey: "k", image: "x", fetchImpl })).rejects.toThrow("500");
+  });
+});
+
+describe("parseAiPageFile", () => {
+  it("reads the page and fingerprint from a stored picture's file name", () => {
+    expect(parseAiPageFile("3-0a1b2c3d.png")).toEqual({ page: 3, hash: "0a1b2c3d" });
+    expect(parseAiPageFile("12-ffffffff.png")).toEqual({ page: 12, hash: "ffffffff" });
+  });
+
+  it("rejects anything else", () => {
+    for (const name of ["", "x-0a1b.png", "3-0a1b.jpg", "../3-0a1b2c3d.png", "3-0a1b2c3d.png/x", "0-0a1b2c3d.png"]) {
+      expect(parseAiPageFile(name)).toBeNull();
+    }
   });
 });

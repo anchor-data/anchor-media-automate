@@ -60,7 +60,7 @@ describe("addCosts", () => {
 describe("accountDesignSchema", () => {
   it("defaults to an empty design", () => {
     expect(accountDesignSchema.parse({})).toEqual({
-      spec: null, guideline: "", referenceNote: "", summary: "", updatedAt: null, analysisCostUsd: 0, structure: DEFAULT_STRUCTURE, structureSummary: "", templates: [], activeTemplateId: null, aiMode: { enabled: false, model: "gpt-image-2", quality: "medium" }, character: { assetId: null, side: "right", size: "m", roles: ["cover", "empathy", "point", "pick", "cta"] }
+      spec: null, guideline: "", referenceNote: "", summary: "", updatedAt: null, analysisCostUsd: 0, structure: DEFAULT_STRUCTURE, structureSummary: "", templates: [], activeTemplateId: null, aiMode: { enabled: false, model: "gpt-image-2", quality: "medium", emoji: false, illustrations: false }, character: { assetId: null, side: "right", size: "m", roles: ["cover", "empathy", "point", "pick", "cta"] }
     });
   });
 

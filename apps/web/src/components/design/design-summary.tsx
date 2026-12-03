@@ -5,11 +5,11 @@ import { renderSlideHtml, SLIDE_HEIGHT, SLIDE_WIDTH } from "@ama/renderer/src/ht
 import { textureDataUrl } from "@ama/renderer/src/texture";
 import type { DesignSpec } from "@ama/renderer/src/spec";
 import { varySpec } from "@ama/renderer/src/vary";
-import type { SlideRole } from "@ama/shared";
+import { sampleFieldsFor, type SlideRole } from "@ama/shared";
 import type { CharacterPlacement } from "@ama/renderer/src/layout";
 import type { AccountDesignView } from "../../lib/api";
 import { ROLE_LABEL } from "../../lib/slides";
-import { sampleFieldsFor } from "../../lib/sample-fields";
+import { AiSampleImage } from "./ai-sample-image";
 import type { BackgroundUrls, SavedReference } from "./use-account-design";
 
 /** The pages to show: cover, first point and closing page, plus every page a reference was assigned to. */
@@ -43,7 +43,7 @@ export function SlidePreview({ spec, index, handle, width, backgrounds, structur
       <iframe
         title={`preview ${index}`}
         sandbox=""
-        srcDoc={renderSlideHtml({ spec, index, fields: sampleFieldsFor(structure, spec.layout.density === "dense"), title: "転職面接のマナーまとめ", handle, backgrounds, structure, character, texture })}
+        srcDoc={renderSlideHtml({ spec, index, fields: sampleFieldsFor(structure, { dense: spec.layout.density === "dense" }), title: "転職面接のマナーまとめ", handle, backgrounds, structure, character, texture })}
         style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT, border: 0, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }}
       />
     </div>
@@ -103,12 +103,18 @@ interface DesignSummaryProps {
   references?: readonly SavedReference[];
   /** The account's fixed character, drawn on the sample pages. */
   character?: CharacterPlacement;
+  /** Pages the AI design mode drew for the live design (by page). Shown instead of the template-drawn previews while the mode is on. */
+  aiSamples?: Readonly<Record<number, string>>;
+  onDrawAiSamples?: () => Promise<boolean>;
+  busy?: boolean;
 }
 
 /** The saved design at a glance: description, colors, key settings, page structure and sample pages. */
-export function DesignSummary({ design, handle, previewWidth = 220, backgrounds, references = [], character }: DesignSummaryProps) {
+export function DesignSummary({ design, handle, previewWidth = 220, backgrounds, references = [], character, aiSamples = {}, onDrawAiSamples, busy = false }: DesignSummaryProps) {
   const { spec, structure } = design;
   const samplePages = samplePagesFor(structure, references);
+  const aiOn = design.aiMode.enabled;
+  const hasAiSamples = Object.keys(aiSamples).length > 0;
   return (
     <div className="stack gap-16">
       <div>
@@ -133,6 +139,14 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
           {design.structureSummary ? <span className="muted"> — {design.structureSummary}</span> : null}
         </li>
       </ul>
+      {aiOn && onDrawAiSamples ? (
+        <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
+          <button className="btn outline sm" disabled={busy || !design.hasDesign} onClick={() => void onDrawAiSamples()}>
+            {busy ? "AIで描いています…" : hasAiSamples ? "AIでサンプルを描き直す" : "AIでサンプルを描く"}
+          </button>
+          <span className="muted small">AIデザインモード: 見本は画像生成モデルが描きます(表紙・最初の要点・最後のページ、約$0.08/ページ)。</span>
+        </div>
+      ) : null}
       <div className="row gap-12" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
         {samplePages.map((page) => {
           const matching = references.filter((reference) => reference.page === page);
@@ -149,7 +163,11 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
                     <span className="muted small">参考</span>
                   </div>
                 ) : null}
-                <SlidePreview spec={spec} index={page} handle={handle} width={previewWidth} backgrounds={backgrounds} structure={structure} character={character} />
+                {aiOn && aiSamples[page] ? (
+                  <AiSampleImage src={aiSamples[page]!} width={previewWidth} label={`${page}ページ目のAIサンプル`} />
+                ) : (
+                  <SlidePreview spec={spec} index={page} handle={handle} width={previewWidth} backgrounds={backgrounds} structure={structure} character={character} />
+                )}
               </div>
             </div>
           );

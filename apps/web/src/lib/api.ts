@@ -253,7 +253,33 @@ export type AccountDesignView = {
   aiMode: AiModeSetting;
 };
 
-export type AiModeSetting = { enabled: boolean; model: "gpt-image-2" | "gpt-image-1.5"; quality: "medium" | "high" };
+export type AiModeSetting = {
+  enabled: boolean;
+  model: "gpt-image-2" | "gpt-image-1.5";
+  quality: "medium" | "high";
+  /** Posts get relevant emoji in their copy. */
+  emoji: boolean;
+  /** Content pages get a related AI-generated illustration. */
+  illustrations: boolean;
+};
+
+/** A sample page picture drawn by the AI design mode: `scope` is `live` or a template id. */
+export type AiSample = { scope: string; page: number; name: string };
+
+export async function listAiSamples(accountId: string) {
+  return request<{ items: AiSample[]; enabled: boolean }>(`/accounts/${accountId}/design/ai-samples`);
+}
+
+/** Draw the sample pages of the live design (`scope: "live"`) or of one template. Slow: it calls the image model. */
+export async function generateAiSamples(accountId: string, scope: string, pages?: number[]) {
+  return request<{ items: AiSample[]; costUsd: number; warnings: string[] }>(`/accounts/${accountId}/design/ai-samples`, {
+    method: "POST",
+    body: JSON.stringify({ scope, pages })
+  });
+}
+
+export const aiSampleUrl = (accountId: string, sample: AiSample) =>
+  `${API_BASE_URL}/accounts/${accountId}/design/ai-samples/${encodeURIComponent(sample.scope)}/${encodeURIComponent(sample.name)}`;
 
 /** Turn the AI design mode on or off. */
 export async function saveAccountAiMode(accountId: string, aiMode: AiModeSetting) {

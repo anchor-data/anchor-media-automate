@@ -12,7 +12,11 @@ import {
   createDesignTemplate,
   deleteDesignTemplate,
   renameDesignTemplate,
+  aiSampleUrl,
+  generateAiSamples,
+  listAiSamples,
   saveAccountAiMode,
+  type AiSample,
   saveAccountCharacter,
   type AiModeSetting,
   type CharacterSetting,
@@ -34,10 +38,13 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-export type DesignBusy = "ai-mode" | "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
+export type DesignBusy = "ai-mode" | "ai-samples" | "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
 
 /** A saved reference screenshot and the page of the carousel it shows (null = not said). */
 export type SavedReference = { name: string; page: number | null; url: string };
+
+/** Sample page pictures of the AI design mode by scope (`live` or a template id), then by 1-based page. */
+export type AiSampleUrls = Readonly<Record<string, Readonly<Record<number, string>>>>;
 
 export type BackgroundUrls = Partial<Record<SlideRole, readonly string[]>>;
 
@@ -128,6 +135,49 @@ export function useAccountDesign(accountId: string) {
     [accountId, notify]
   );
 
+  const [aiSampleEntries, setAiSampleEntries] = useState<readonly AiSample[]>([]);
+
+  const loadAiSamples = useCallback(async () => {
+    if (!apiReady || !accountId) return;
+    try {
+      setAiSampleEntries((await listAiSamples(accountId)).items);
+    } catch {
+      setAiSampleEntries([]);
+    }
+  }, [accountId, apiReady]);
+
+  useEffect(() => {
+    setAiSampleEntries([]);
+    void loadAiSamples();
+  }, [loadAiSamples]);
+
+  const aiSamples = useMemo<AiSampleUrls>(() => {
+    const byScope: Record<string, Record<number, string>> = {};
+    for (const sample of aiSampleEntries) {
+      byScope[sample.scope] = { ...byScope[sample.scope], [sample.page]: aiSampleUrl(accountId, sample) };
+    }
+    return byScope;
+  }, [accountId, aiSampleEntries]);
+
+  /** Draw the sample pages of a scope with the image model (slow; about $0.08 a page). */
+  const drawAiSamples = useCallback(
+    async (scope: string, pages?: number[]): Promise<boolean> => {
+      setBusy("ai-samples");
+      try {
+        const { items, costUsd, warnings } = await generateAiSamples(accountId, scope, pages);
+        setAiSampleEntries(items);
+        notify(`AIでサンプルを描きました(約$${costUsd.toFixed(2)})${warnings.length > 0 ? `。文字が崩れたページがあるかもしれません(${warnings.length}件)` : ""}`);
+        return true;
+      } catch (error) {
+        notify(errorText(error, "AIサンプルを描けませんでした"));
+        return false;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [accountId, notify]
+  );
+
   const adopt = useCallback((next: AccountDesignView) => {
     setDesign(next);
     setGuideline(next.guideline);
@@ -183,8 +233,12 @@ export function useAccountDesign(accountId: string) {
       if (!next) return false;
       await loadReferences();
       if (backgroundsEnabled) await generateBackgrounds(uniqueRoles(next.structure));
+      if (next.aiMode.enabled) await drawAiSamples("live");
       return true;
     },
+    /** Sample page pictures drawn by the AI design mode, by scope and page. */
+    aiSamples,
+    drawAiSamples,
     /** Background artwork per page role, as urls. */
     backgrounds,
     backgroundCount: backgroundEntries.length,
@@ -261,8 +315,15 @@ export function useAccountDesign(accountId: string) {
     /** Save the guideline and reference note only. */
     saveNotes: async () => (await run("save", () => saveAccountDesignNotes(accountId, { guideline, referenceNote }), "ガイドラインを保存しました", "保存に失敗しました")) !== null,
     /** Create a template (a copy of the live design, or a new one from the references and this form) without changing the live design. */
-    createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: readonly SlideRole[] }) =>
-      (await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした")) !== null,
+    createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: readonly SlideRole[] }) => {
+      const known = new Set(design?.templates.map((template) => template.id));
+      const next = await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした");
+      if (!next) return false;
+      // With the AI design mode on, the template is shown as a page the image model drew (its cover).
+      const created = next.templates.find((template) => !known.has(template.id));
+      if (next.aiMode.enabled && created) await drawAiSamples(created.id, [1]);
+      return true;
+    },
     /** Turn the AI design mode on or off. */
     saveAiMode: async (aiMode: AiModeSetting) =>
       (await run("ai-mode", () => saveAccountAiMode(accountId, aiMode), aiMode.enabled ? "AIデザインモードをオンにしました。以降の投稿に反映されます" : "AIデザインモードをオフにしました", "設定を保存できませんでした")) !== null,

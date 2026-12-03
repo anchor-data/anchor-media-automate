@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Guideline, Idea, Job } from "@ama/shared";
 import { fieldKeys, slideFieldsSchema } from "@ama/shared";
-import { MockCreationAgent, buildCreationUserMessage, expectedPostType, validateDeck } from "../creation";
+import { MockCreationAgent, buildCreationUserMessage, creativeRules, expectedPostType, validateDeck } from "../creation";
 
 const idea: Idea = {
   id: "idea_1",
@@ -281,5 +281,26 @@ describe("variable deck structures", () => {
     expect(message).toContain("4-slide");
     expect(message).toContain("s4_cta");
     expect(message).not.toContain("s8_");
+  });
+});
+
+describe("creativeRules", () => {
+  it("adds nothing when no creative option is on", () => {
+    expect(creativeRules({})).toBe("");
+  });
+
+  it("asks for at most one relevant emoji per field, outside the markers and lists, when emoji is on", () => {
+    const rules = creativeRules({ emoji: true });
+    expect(rules).toContain("emoji");
+    expect(rules).toContain("at most ONE");
+    expect(rules).toContain("{{ }}");
+    expect(rules).not.toContain("illustration");
+  });
+
+  it("requires a related illustration for pages without an uploaded image when illustrations is on", () => {
+    const rules = creativeRules({ illustrations: true });
+    expect(rules).toContain("illustration");
+    expect(rules).toContain("every content page");
+    expect(rules).not.toContain("emoji");
   });
 });

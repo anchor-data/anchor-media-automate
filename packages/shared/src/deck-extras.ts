@@ -11,7 +11,11 @@ export const MAX_DESIGN_TEMPLATES = 12;
 export const aiModeSchema = z.object({
   enabled: z.boolean().default(false),
   model: z.enum(["gpt-image-2", "gpt-image-1.5"]).default("gpt-image-2"),
-  quality: z.enum(["medium", "high"]).default("medium")
+  quality: z.enum(["medium", "high"]).default("medium"),
+  /** Posts get relevant emoji in their copy, and the pages draw them. */
+  emoji: z.boolean().default(false),
+  /** Posts get a related AI-generated illustration on their content pages, in the page picture. */
+  illustrations: z.boolean().default(false)
 });
 export type AiMode = z.infer<typeof aiModeSchema>;
 
