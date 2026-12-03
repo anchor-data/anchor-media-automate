@@ -20,6 +20,7 @@ export function DesignPage() {
   const { design, busy } = state;
   const [creating, setCreating] = useState(false);
   const handle = account?.handle ?? "@account";
+  const activeTemplate = design?.templates.find((template) => template.id === design.activeTemplateId);
   const characterSetting = design?.character;
   const characterSrc = useDataUrl(characterSetting?.assetId ? imageAssetFileUrl(characterSetting.assetId) : null);
   const character =
@@ -43,14 +44,22 @@ export function DesignPage() {
               aiSamples={state.aiSamples}
               onDrawSample={(templateId) => state.drawAiSamples(templateId, [1])}
               onNew={() => setCreating(true)}
-              onApply={state.applyTemplate}
+              onApply={async (templateId) => {
+                const applied = await state.applyTemplate(templateId);
+                // Show the design now in use, where the applied template appears.
+                if (applied) requestAnimationFrame(() => document.getElementById("current-design")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+                return applied;
+              }}
               onRename={state.renameTemplate}
               onDelete={state.deleteTemplate}
             />
             <AiModeSettings aiMode={design.aiMode} disabled={busy !== null || !apiReady} onSave={state.saveAiMode} />
             <CharacterSettings accountId={activeAccountId} character={design.character} disabled={busy !== null || !apiReady} onSave={state.saveCharacter} />
-            <div className="stack gap-12">
-              <h3 className="pane-title" style={{ margin: 0 }}>いま使っているデザイン</h3>
+            <div className="stack gap-12" id="current-design">
+              <h3 className="pane-title" style={{ margin: 0 }}>
+                いま使っているデザイン
+                {activeTemplate ? <span className="muted small"> — テンプレート「{activeTemplate.name}」を適用中</span> : null}
+              </h3>
               <DesignSummary design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={state.aiSamples.live} onDrawAiSamples={() => state.drawAiSamples("live")} busy={busy === "ai-samples"} />
               {state.backgroundsEnabled ? (
                 <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>

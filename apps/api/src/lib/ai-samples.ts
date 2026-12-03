@@ -37,6 +37,26 @@ export async function deleteAiSamples(bucket: R2Bucket, accountId: string, scope
   if (listed.objects.length > 0) await bucket.delete(listed.objects.map((object) => object.key));
 }
 
+/**
+ * Make the sample set of `to` a copy of the one of `from` (what `to` had before is removed, so it never
+ * keeps pictures of another design). Used when a template becomes the live design, and when the live
+ * design is kept as a template.
+ */
+export async function copyAiSamples(bucket: R2Bucket, accountId: string, from: string, to: string): Promise<void> {
+  const source = folder(accountId, from);
+  const listed = await bucket.list({ prefix: source });
+  const files = await Promise.all(
+    listed.objects.map(async (object) => {
+      const stored = await bucket.get(object.key);
+      return stored ? { name: object.key.slice(source.length), bytes: await stored.arrayBuffer(), httpMetadata: stored.httpMetadata } : null;
+    })
+  );
+  await deleteAiSamples(bucket, accountId, to);
+  await Promise.all(
+    files.flatMap((file) => (file && isSampleFileName(file.name) ? [bucket.put(sampleKey(accountId, to, file.name), file.bytes, { httpMetadata: file.httpMetadata })] : []))
+  );
+}
+
 /** The pages a sample set shows: the cover, the first point page and the closing page. */
 export function samplePagesOf(structure: readonly SlideRole[]): number[] {
   const firstPoint = structure.indexOf("point") + 1;

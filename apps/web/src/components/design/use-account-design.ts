@@ -331,8 +331,12 @@ export function useAccountDesign(accountId: string) {
     saveCharacter: async (character: CharacterSetting) =>
       (await run("character", () => saveAccountCharacter(accountId, character), "キャラクターを保存しました。以降の投稿に反映されます", "キャラクターを保存できませんでした")) !== null,
     /** Make a template live. The look it replaces is kept as a template. */
-    applyTemplate: async (templateId: string) =>
-      (await run("template", () => applyDesignTemplate(accountId, templateId), "テンプレートを適用しました。以降の投稿に反映されます", "テンプレートを適用できませんでした")) !== null,
+    applyTemplate: async (templateId: string) => {
+      const next = await run("template", () => applyDesignTemplate(accountId, templateId), "テンプレートを適用しました。以降の投稿に反映されます", "テンプレートを適用できませんでした");
+      // The live design now shows the applied template's AI samples (the API moved them over).
+      if (next) await loadAiSamples();
+      return next !== null;
+    },
     renameTemplate: async (templateId: string, name: string) =>
       (await run("template", () => renameDesignTemplate(accountId, templateId, name), "名前を変更しました", "名前を変更できませんでした")) !== null,
     deleteTemplate: async (templateId: string) =>
