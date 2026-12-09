@@ -15,11 +15,18 @@ describe("buildReferencePrompt", () => {
     expect(prompt).toContain("structure");
   });
 
-  it("makes the references the primary source and the guideline a supplement", () => {
+  it("makes the references the primary source, but lets explicit guideline rules take priority", () => {
     const prompt = buildReferencePrompt({ guideline: "青系" });
     expect(prompt).toContain("primary source");
+    expect(prompt).toContain("Explicit rules in it");
+    expect(prompt).toContain("take priority over the references");
     expect(prompt).toContain("follow the references");
-    expect(prompt).not.toContain("takes priority over the references");
+  });
+
+  it("keeps the number design and position identical on every page", () => {
+    const prompt = buildReferencePrompt({});
+    expect(prompt).toContain("identical on every page");
+    expect(prompt).toContain('Do not override numberAlign or numScale in "roles"');
   });
 
   it("asks for an eye-catching, creative design that copies the references' arrangement, legibility and frame", () => {
